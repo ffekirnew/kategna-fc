@@ -145,7 +145,7 @@ function Club({ me, onMe, onLogout }: { me: User; onMe: (u: User) => void; onLog
         ) : view === "formations" ? (
           <Formations formations={formations} isCoach={isCoach} onChanged={load} onError={onError} />
         ) : (
-          <Squad users={users} me={me} onChanged={load} onError={onError} />
+          <Squad users={users} lineups={lineups} me={me} onChanged={load} onError={onError} />
         )}
       </main>
 

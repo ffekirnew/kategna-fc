@@ -1,6 +1,6 @@
 import { UserPlus, X } from "lucide-react";
 import { FormEvent, useId, useState } from "react";
-import { POSITIONS, Position, Role, User, api, joinedLabel, kitName, positionLabel, positionShort, surname } from "./api";
+import { Lineup, POSITIONS, Position, Role, User, api, joinedLabel, kitName, positionLabel, positionShort, surname } from "./api";
 import { Pitch } from "./Pitch";
 import { ConfirmButton, PageHead } from "./ui";
 
@@ -136,8 +136,72 @@ export function Shirt({ user }: { user: User }) {
   );
 }
 
-export function Squad({ users, me, onChanged, onError }: {
+interface Stats { apps: number; goals: number; assists: number }
+const NO_STATS: Stats = { apps: 0, goals: 0, assists: 0 };
+
+// Appearances, goals and assists from the games recorded in the app. An appearance is a
+// start or a place on the bench, in a game that has been played.
+function playerStats(lineups: Lineup[]): Map<number, Stats> {
+  const today = new Date().toLocaleDateString("sv", { timeZone: "Europe/London" });
+  const stats = new Map<number, Stats>();
+  const get = (id: number) => stats.get(id) ?? (stats.set(id, { ...NO_STATS }), stats.get(id)!);
+  for (const l of lineups) {
+    if (l.name >= today) continue;
+    for (const id of new Set([...l.data.starters, ...l.data.bench].filter((x): x is number => x !== null))) get(id).apps++;
+    for (const [id, n] of Object.entries(l.data.goals ?? {})) get(Number(id)).goals += n;
+    for (const [id, n] of Object.entries(l.data.assists ?? {})) get(Number(id)).assists += n;
+  }
+  return stats;
+}
+
+type SortKey = "apps" | "goals" | "assists" | "ga";
+const SORTS: { id: SortKey; label: string }[] = [
+  { id: "apps", label: "Apps" }, { id: "goals", label: "G" }, { id: "assists", label: "A" }, { id: "ga", label: "G+A" },
+];
+
+function StatsTable({ users, stats, onOpen }: { users: User[]; stats: Map<number, Stats>; onOpen: (id: number) => void }) {
+  const [sort, setSort] = useState<SortKey>("ga");
+  const value = (u: User) => {
+    const s = stats.get(u.id) ?? NO_STATS;
+    return sort === "ga" ? s.goals + s.assists : s[sort];
+  };
+  const rows = [...users].sort((a, b) => value(b) - value(a) || (a.number ?? 100) - (b.number ?? 100) || a.name.localeCompare(b.name));
+  return (
+    <section className="stats-card" aria-label="Player stats">
+      <header>
+        <h3>Stats</h3>
+        <span className="muted small">From games recorded in the app</span>
+      </header>
+      <table className="stats-table">
+        <thead>
+          <tr>
+            <th className="st-name">Player</th>
+            {SORTS.map((c) => (
+              <th key={c.id} aria-sort={sort === c.id ? "descending" : "none"}>
+                <button className={sort === c.id ? "on" : ""} onClick={() => setSort(c.id)}>{c.label}</button>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((u) => {
+            const s = stats.get(u.id) ?? NO_STATS;
+            return (
+              <tr key={u.id} onClick={() => onOpen(u.id)}>
+                <td className="st-name">{kitName(u)}</td>
+                <td>{s.apps}</td><td>{s.goals}</td><td>{s.assists}</td><td className="st-ga">{s.goals + s.assists}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
+export function Squad({ users, lineups, me, onChanged, onError }: {
   users: User[];
+  lineups: Lineup[];
   me: User;
   onChanged: () => void;
   onError: (e: unknown) => void;
@@ -148,6 +212,7 @@ export function Squad({ users, me, onChanged, onError }: {
   // by shirt number; anyone without one at the end, by name
   const byNumber = [...users].sort((a, b) => (a.number ?? 1000) - (b.number ?? 1000) || a.name.localeCompare(b.name));
   const openUser = users.find((u) => u.id === open);
+  const stats = playerStats(lineups);
 
   return (
     <div className="page">
@@ -168,13 +233,15 @@ export function Squad({ users, me, onChanged, onError }: {
                   {u.role === "coach" && " · Coach"}
                 </span>
                 {u.joined_on && <span className="muted since">since {joinedLabel(u.joined_on)}</span>}
+                {stats.get(u.id) && <span className="card-stats">{statLine(stats.get(u.id)!)}</span>}
               </span>
             </button>
           ))}
         </section>
+        <StatsTable users={users} stats={stats} onOpen={setOpen} />
       </div>
       {adding && <AddPlayer users={users} onClose={() => setAdding(false)} onAdded={onChanged} onError={onError} />}
-      {openUser && <MemberSheet user={openUser} me={me} onClose={() => setOpen(null)} onChanged={onChanged} onError={onError} />}
+      {openUser && <MemberSheet user={openUser} stats={stats.get(openUser.id) ?? NO_STATS} me={me} onClose={() => setOpen(null)} onChanged={onChanged} onError={onError} />}
     </div>
   );
 }
@@ -244,8 +311,10 @@ function AddPlayer({ users, onClose, onAdded, onError }: { users: User[]; onClos
   );
 }
 
-function MemberSheet({ user, me, onClose, onChanged, onError }: {
-  user: User; me: User; onClose: () => void; onChanged: () => void; onError: (e: unknown) => void;
+const statLine = (s: Stats) => `${s.apps} app${s.apps === 1 ? "" : "s"} · ${s.goals} G · ${s.assists} A`;
+
+function MemberSheet({ user, stats, me, onClose, onChanged, onError }: {
+  user: User; stats: Stats; me: User; onClose: () => void; onChanged: () => void; onError: (e: unknown) => void;
 }) {
   const isCoach = me.role === "coach";
   const self = user.id === me.id;
@@ -273,6 +342,11 @@ function MemberSheet({ user, me, onClose, onChanged, onError }: {
             {user.joined_on && <span className="muted">Joined {joinedLabel(user.joined_on)}</span>}
             {isCoach && <span className="muted small">{user.email}</span>}
           </div>
+        </div>
+        <div className="member-stats">
+          <div><strong>{stats.apps}</strong><span>Apps</span></div>
+          <div><strong>{stats.goals}</strong><span>Goals</span></div>
+          <div><strong>{stats.assists}</strong><span>Assists</span></div>
         </div>
         {isCoach && (
           <>
