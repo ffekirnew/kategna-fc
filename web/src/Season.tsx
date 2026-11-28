@@ -5,6 +5,7 @@ import {
 } from "./api";
 import { Game } from "./Matchday";
 import { Pitch } from "./Pitch";
+import { appeared } from "./Squad";
 import { ConfirmButton, Empty, PageHead } from "./ui";
 
 const UK_DAY = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short" });
@@ -238,6 +239,7 @@ function PlayedGame({ game, title, formations, tactics, users, isCoach, onBack, 
   const lineup = game.lineup;
   const [goals, setGoals] = useState<Record<string, number>>(lineup?.data.goals ?? {});
   const [assists, setAssists] = useState<Record<string, number>>(lineup?.data.assists ?? {});
+  const [played, setPlayed] = useState<Set<number>>(lineup ? appeared(lineup) : new Set());
   const [dirty, setDirty] = useState(false);
   const o = outcome(game);
   const ours = Object.values(goals).reduce((a, b) => a + b, 0);
@@ -251,13 +253,21 @@ function PlayedGame({ game, title, formations, tactics, users, isCoach, onBack, 
   };
   const save = () => {
     if (!lineup) return;
-    api.update("lineup", lineup.id, lineup.name, { ...lineup.data, goals, assists }).then(() => { setDirty(false); onChanged(); }).catch(onError);
+    api.update("lineup", lineup.id, lineup.name, { ...lineup.data, goals, assists, played: [...played] }).then(() => { setDirty(false); onChanged(); }).catch(onError);
   };
 
   const formation = lineup && (formations.find((f) => f.id === lineup.data.formation_id) ?? formations[0]);
   const hasLineup = !!lineup && lineup.data.starters.some((s) => s !== null);
-  // who played (or was on the bench) first, then everyone else
-  const inSquad = new Set([...(lineup?.data.starters ?? []), ...(lineup?.data.bench ?? [])].filter((x): x is number => x !== null));
+  // who played first, then everyone else
+  const inSquad = played;
+  const togglePlayed = (u: User) => {
+    const next = new Set(played);
+    if (next.has(u.id)) next.delete(u.id);
+    else next.add(u.id);
+    setPlayed(next);
+    setDirty(true);
+  };
+  const byNumber = [...users].sort((a, b) => (a.number ?? 100) - (b.number ?? 100) || a.name.localeCompare(b.name));
   const people = [...users].sort((a, b) =>
     ((goals[String(b.id)] ?? 0) + (assists[String(b.id)] ?? 0)) - ((goals[String(a.id)] ?? 0) + (assists[String(a.id)] ?? 0))
     || Number(inSquad.has(b.id)) - Number(inSquad.has(a.id)) || (a.number ?? 100) - (b.number ?? 100));
@@ -276,6 +286,31 @@ function PlayedGame({ game, title, formations, tactics, users, isCoach, onBack, 
           </div>
         </section>
 
+        {lineup && (
+          <section className="game-card">
+            <header>
+              <h3>Who played</h3>
+              <span className="muted">{played.size} {played.size === 1 ? "player" : "players"}</span>
+            </header>
+            {isCoach ? (
+              <>
+                <div className="chips">
+                  {byNumber.map((u) => (
+                    <button key={u.id} className={`chip ${played.has(u.id) ? "on" : ""}`} aria-pressed={played.has(u.id)} onClick={() => togglePlayed(u)}>
+                      {kitName(u)}
+                    </button>
+                  ))}
+                </div>
+                <p className="hint left">Tap everyone who played, starting or off the bench. They count as an appearance.</p>
+              </>
+            ) : played.size ? (
+              <p className="prose">{byNumber.filter((u) => played.has(u.id)).map(kitName).join(", ")}</p>
+            ) : (
+              <p className="muted">Not recorded.</p>
+            )}
+          </section>
+        )}
+
         <section className="game-card">
           <header>
             <h3>Goals and assists</h3>
@@ -283,7 +318,7 @@ function PlayedGame({ game, title, formations, tactics, users, isCoach, onBack, 
           </header>
           {!lineup ? (
             isCoach
-              ? <div className="row"><button className="btn primary" onClick={onCreate}><Plus size={16} />Record who scored</button></div>
+              ? <div className="row"><button className="btn primary" onClick={onCreate}><Plus size={16} />Record this game</button></div>
               : <p className="muted">No scorers recorded for this game.</p>
           ) : isCoach ? (
             <ul className="tally">

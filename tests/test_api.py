@@ -316,3 +316,11 @@ def test_goals_assists_and_joined_dates(client):
     assert r.json()["joined_on"] == "2024-03"
     assert client.patch(f"/api/users/{coach['id']}", json={"joined_on": "2024-13"}).status_code == 422
     assert client.patch(f"/api/users/{coach['id']}", json={"joined_on": None}).json()["joined_on"] is None
+
+
+def test_who_played_is_kept_without_a_lineup(client):
+    coach = setup_coach(client)
+    formation = client.get("/api/formations").json()[0]
+    game = {"formation_id": formation["id"], "starters": [None] * 6, "played": [coach["id"], coach["id"]]}
+    r = client.post("/api/lineups", json={"name": "2026-10-15", "data": game})
+    assert r.json()["data"]["played"] == [coach["id"]]

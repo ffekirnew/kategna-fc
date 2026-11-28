@@ -311,6 +311,8 @@ class LineupData(BaseModel):
     # who can play, set by a coach: user id (as a string, since it's a JSON key) to in/maybe/out
     availability: dict[str, Literal["in", "maybe", "out"]] = Field(default_factory=dict, max_length=60)
     # who scored and who set them up, as counts per user id; zeros are dropped
+    # who played, for a game recorded afterwards without positions; empty means the lineup says
+    played: list[int] = Field(default_factory=list, max_length=60)
     goals: dict[str, Count] = Field(default_factory=dict, max_length=60)
     assists: dict[str, Count] = Field(default_factory=dict, max_length=60)
 
@@ -319,6 +321,7 @@ class LineupData(BaseModel):
         if not self.tactic_ids and self.tactic_id is not None:
             self.tactic_ids = [self.tactic_id]
         self.tactic_ids = list(dict.fromkeys(self.tactic_ids))  # no tactic twice
+        self.played = list(dict.fromkeys(self.played))
         self.goals = {k: v for k, v in self.goals.items() if v}
         self.assists = {k: v for k, v in self.assists.items() if v}
         return self

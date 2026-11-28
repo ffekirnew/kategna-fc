@@ -754,6 +754,8 @@ a.more-item { text-decoration: none; }
 .member-stats strong { font: 800 24px/1.1 "Familjen Grotesk", sans-serif; font-variant-numeric: tabular-nums; }
 .member-stats span { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 
+.hint.left { text-align: left; }
+
 @media (max-width: 760px) {
   .squad-layout .stats-card { grid-column: auto; order: 0; }
   .squad-layout .depth { grid-row: auto; order: 1; }

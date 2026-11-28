@@ -56,6 +56,8 @@ export interface LineupData {
   notes: string;
   // set by coaches: user id to in/maybe/out
   availability: Record<string, "in" | "maybe" | "out">;
+  // who played, for a game recorded afterwards; empty means the starters and bench
+  played?: number[];
   // goals and assists in the game, per user id
   goals?: Record<string, number>;
   assists?: Record<string, number>;

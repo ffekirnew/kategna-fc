@@ -139,6 +139,10 @@ export function Shirt({ user }: { user: User }) {
 interface Stats { apps: number; goals: number; assists: number }
 const NO_STATS: Stats = { apps: 0, goals: 0, assists: 0 };
 
+// Who appeared in a game: the list recorded afterwards if there is one, else the lineup.
+export const appeared = (l: Lineup): Set<number> =>
+  new Set(l.data.played?.length ? l.data.played : [...l.data.starters, ...l.data.bench].filter((x): x is number => x !== null));
+
 // Appearances, goals and assists from the games recorded in the app. An appearance is a
 // start or a place on the bench, in a game that has been played.
 function playerStats(lineups: Lineup[]): Map<number, Stats> {
@@ -147,7 +151,7 @@ function playerStats(lineups: Lineup[]): Map<number, Stats> {
   const get = (id: number) => stats.get(id) ?? (stats.set(id, { ...NO_STATS }), stats.get(id)!);
   for (const l of lineups) {
     if (l.name >= today) continue;
-    for (const id of new Set([...l.data.starters, ...l.data.bench].filter((x): x is number => x !== null))) get(id).apps++;
+    for (const id of appeared(l)) get(id).apps++;
     for (const [id, n] of Object.entries(l.data.goals ?? {})) get(Number(id)).goals += n;
     for (const [id, n] of Object.entries(l.data.assists ?? {})) get(Number(id)).assists += n;
   }
