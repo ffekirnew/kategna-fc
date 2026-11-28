@@ -138,7 +138,7 @@ export function Home({ nudge, league, lineups, formations, users, isCoach, onOpe
         <div className="hero-inner">
           <div className="hero-club">
             <img className="hero-crest" src="/crest.svg" alt="" />
-            <span className="club-name">Kategna FC <span className="est">Est. 2024</span></span>
+            <span className="club-name">Kategna FC <span className="est">Est. 2025</span></span>
           </div>
           {next && opponent ? (
             <div className="hero-match">
