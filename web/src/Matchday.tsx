@@ -1,239 +1,302 @@
-import { ArrowRight, CalendarPlus, MapPin, RefreshCw } from "lucide-react";
+import { CalendarPlus, Check, ChevronRight, HelpCircle, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Formation, LeagueInfo, LeagueMatch, LeagueRow, Lineup, User, api } from "./api";
+import {
+  Formation, LeagueInfo, Lineup, LineupData, Position, Tactic, User, api, longDate, nextThursday, positionShort,
+} from "./api";
 import { Pitch } from "./Pitch";
-import { VENUE_MAP } from "./rules";
+import { ConfirmButton, Empty } from "./ui";
 
-const UK_DAY = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short" });
+type Availability = "in" | "maybe" | "out";
+const AVAILABILITY: { id: Availability; label: string; icon: typeof Check }[] = [
+  { id: "in", label: "In", icon: Check },
+  { id: "maybe", label: "Maybe", icon: HelpCircle },
+  { id: "out", label: "Out", icon: X },
+];
+// sort order: in, maybe, not asked, out
+const AVAIL_ORDER = (a?: Availability) => ({ in: 0, maybe: 1, out: 3 } as const)[a ?? "maybe"] + (a ? 0 : 1);
+
+// Which position a formation slot calls for, from its label (GK, LB, CM, RF, ...).
+function slotPosition(label: string): Position {
+  const l = label.toUpperCase();
+  if (l === "GK") return "keeper";
+  if (/B$/.test(l)) return "defender";
+  if (/^(LM|RM|LW|RW|W)$/.test(l)) return "winger";
+  if (/M$/.test(l)) return "midfielder";
+  return "striker";
+}
+
+const firstName = (u?: User) => u?.name.split(/\s+/)[0];
 const UK_TIME = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
-const ordinal = (n: number) => {
-  const s = ["th", "st", "nd", "rd"], v = n % 100;
-  return n + (s[(v - 20) % 10] || s[v] || s[0]);
-};
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-// One line about what the next game means for the table.
-function stakes(opponent: string, them: LeagueRow, me: LeagueRow): string {
-  const gap = them.points - me.points;
-  if (gap > 3) return `${opponent} are ${plural(gap, "point")} ahead of us. A win cuts that to ${gap - 3}.`;
-  if (gap === 3) return `${opponent} are 3 points ahead. Beat them and we're level.`;
-  if (gap > 0 || (gap === 0 && them.position < me.position)) return `Beat ${opponent} and we go above them.`;
-  if (gap === 0) return `${opponent} are level with us on points. A win puts daylight between us.`;
-  return `${opponent} are ${ordinal(them.position)}, ${plural(-gap, "point")} behind us. Keep them there.`;
-}
-const ago = (iso: string) => {
-  const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
-  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
-};
-
-type Outcome = "W" | "D" | "L";
-function outcome(m: LeagueMatch, team: string): { result: Outcome; us: number; them: number; opponent: string; home: boolean } {
-  const home = m.home === team;
-  const us = (home ? m.home_goals : m.away_goals)!, them = (home ? m.away_goals : m.home_goals)!;
-  return { result: us > them ? "W" : us < them ? "L" : "D", us, them, opponent: home ? m.away : m.home, home };
-}
-
-function Countdown({ to }: { to: string }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(t);
-  }, []);
-  const left = Math.max(0, new Date(to).getTime() - now);
-  if (left === 0) return <div className="countdown live"><span className="live-dot" />Kick-off</div>;
-  const parts = [
-    ["days", Math.floor(left / 86400000)],
-    ["hrs", Math.floor(left / 3600000) % 24],
-    ["min", Math.floor(left / 60000) % 60],
-    ["sec", Math.floor(left / 1000) % 60],
-  ] as const;
-  return (
-    <div className="countdown" role="timer" aria-label="Time to kick-off">
-      {parts.map(([label, v]) => (
-        <div key={label} className="cd-cell"><span className="cd-n">{String(v).padStart(2, "0")}</span><span className="cd-l">{label}</span></div>
-      ))}
-    </div>
-  );
-}
-
-function Form({ results, team }: { results: LeagueMatch[]; team: string }) {
-  const last = results.filter((m) => m.home === team || m.away === team).slice(-5);
-  return (
-    <span className="form" aria-label="Last five results">
-      {last.map((m, i) => {
-        const o = outcome(m, team);
-        return <i key={i} className={`f-${o.result}`} title={`${o.us}–${o.them} v ${o.opponent}`}>{o.result}</i>;
-      })}
-    </span>
-  );
-}
-
-export function Matchday({ league, lineups, formations, users, isCoach, onOpenLineup, onLeague, onError }: {
-  league: LeagueInfo | null;
+export function Matchday({ lineups, formations, tactics, users, league, isCoach, onOpenTactic, onChanged, onError }: {
   lineups: Lineup[];
   formations: Formation[];
+  tactics: Tactic[];
   users: User[];
+  league: LeagueInfo | null;
   isCoach: boolean;
-  onOpenLineup: () => void;
-  onLeague: (l: LeagueInfo) => void;
+  onOpenTactic: (id: number) => void;
+  onChanged: () => void;
   onError: (e: unknown) => void;
 }) {
-  const [refreshing, setRefreshing] = useState(false);
-  const data = league?.data;
-  const refresh = () => {
-    setRefreshing(true);
-    api.refreshLeague().then(onLeague).catch(onError).finally(() => setRefreshing(false));
+  const thursday = nextThursday();
+  // Open this Thursday's game if it's planned, else the next one, else the most recent.
+  const [openId, setOpenId] = useState<number | null>(null);
+  useEffect(() => {
+    if (openId !== null && lineups.some((l) => l.id === openId)) return;
+    setOpenId((lineups.find((l) => l.name === thursday) ?? [...lineups].reverse().find((l) => l.name >= thursday) ?? lineups[0])?.id ?? null);
+  }, [lineups]);
+
+  const create = (date: string) => {
+    const f = formations.find((x) => x.name === "2-2-1") ?? formations[0];
+    const data: LineupData = { formation_id: f.id, tactic_id: null, starters: Array(6).fill(null), bench: [], notes: "", availability: {} };
+    api.create("lineup", date, data).then((l) => { onChanged(); setOpenId(l.id); }).catch(onError);
   };
 
-  if (!data) {
-    return (
-      <div className="page">
-        <div className="empty">
-          {league?.error ? `Couldn't read the league page: ${league.error}` : "The league table hasn't loaded yet."}
-          {isCoach && <div style={{ marginTop: 12 }}><button className="btn" onClick={refresh} disabled={refreshing}><RefreshCw size={15} />Try now</button></div>}
-        </div>
-      </div>
-    );
-  }
-
-  const team = data.team;
-  const ours = (m: LeagueMatch) => m.home === team || m.away === team;
-  // a match stays "next" until an hour after kick-off, when the result is usually up
-  const next = data.fixtures.find((m) => ours(m) && new Date(m.kickoff).getTime() + 3600000 > Date.now());
-  const row = (name?: string) => data.table.find((r) => r.team === name);
-  const me = row(team)!;
-  const opponent = next ? (next.home === team ? next.away : next.home) : undefined;
-  const them = row(opponent);
-  const matchweek = new Set(data.results.map((m) => m.kickoff.slice(0, 10))).size + 1;
-  const ourResults = data.results.filter(ours).reverse();
-  const upcoming = data.fixtures.filter(ours).filter((m) => m !== next).slice(0, 4);
-
-  const lineup = next && lineups.find((l) => l.name === next.kickoff.slice(0, 10));
-  const formation = lineup && (formations.find((f) => f.id === lineup.data.formation_id) ?? formations[0]);
-  const name = (id: number | null) => users.find((u) => u.id === id)?.name.split(/\s+/)[0];
-
-  const teamBlock = (t: string, r?: LeagueRow) => (
-    <div className={`side ${t === team ? "us" : ""}`}>
-      <span className="side-name">{t}</span>
-      {r && <span className="side-meta">{ordinal(r.position)} · {r.points} pts</span>}
-      <Form results={data.results} team={t} />
-    </div>
-  );
+  const open = lineups.find((l) => l.id === openId);
+  const hasThursday = lineups.some((l) => l.name === thursday);
 
   return (
-    <div className="matchday">
-      <section className="hero">
-        <div className="beam left" aria-hidden />
-        <div className="beam right" aria-hidden />
-        <svg className="hero-pitch" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden>
-          <rect x="20" y="10" width="360" height="200" rx="4" />
-          <line x1="200" y1="10" x2="200" y2="210" />
-          <circle cx="200" cy="90" r="34" />
-        </svg>
-        <span className="hero-word" lang="am" aria-hidden>ቃተኛ</span>
+    <div className="page matchday-page">
+      <div className="page-head">
+        <div>
+          <h2>Matchday</h2>
+          <p className="muted">Who's available, the lineup and the plan for the game.</p>
+        </div>
+        <div className="row">
+          {lineups.length > 1 && (
+            <select value={openId ?? ""} onChange={(e) => setOpenId(Number(e.target.value))} aria-label="Game">
+              {lineups.map((l) => <option key={l.id} value={l.id}>{longDate(l.name)}{l.name === thursday ? " (this Thursday)" : ""}</option>)}
+            </select>
+          )}
+          {isCoach && !hasThursday && (
+            <button className="btn primary" onClick={() => create(thursday)}><CalendarPlus size={16} />Plan {longDate(thursday)}</button>
+          )}
+        </div>
+      </div>
+      {open ? (
+        <Game key={open.id} lineup={open} formations={formations} tactics={tactics} users={users} league={league}
+          isCoach={isCoach} onOpenTactic={onOpenTactic} onChanged={onChanged} onError={onError} />
+      ) : (
+        <Empty>{isCoach ? "Nothing planned yet. Plan this Thursday's game to start." : "Your coach hasn't planned the next game yet."}</Empty>
+      )}
+    </div>
+  );
+}
 
-        <div className="hero-inner">
-          <img className="hero-crest" src="/crest.svg" alt="Kategna FC" />
-          {next && opponent ? (
-            <div className="hero-match">
-              <span className="eyebrow">Next match · Matchweek {matchweek}</span>
-              <div className="fixture">
-                {teamBlock(next.home, row(next.home))}
-                <span className="vs">v</span>
-                {teamBlock(next.away, row(next.away))}
-              </div>
-              <p className="when">
-                {UK_DAY.format(new Date(next.kickoff))} · {UK_TIME.format(new Date(next.kickoff))} kick-off ·{" "}
-                <a href={VENUE_MAP} target="_blank" rel="noreferrer"><MapPin size={14} />Euston, Somers Town</a>
-              </p>
-              <Countdown to={next.kickoff} />
-              {them && (
-                <p className="scout">{stakes(opponent, them, me)}</p>
+function Game({ lineup, formations, tactics, users, league, isCoach, onOpenTactic, onChanged, onError }: {
+  lineup: Lineup;
+  formations: Formation[];
+  tactics: Tactic[];
+  users: User[];
+  league: LeagueInfo | null;
+  isCoach: boolean;
+  onOpenTactic: (id: number) => void;
+  onChanged: () => void;
+  onError: (e: unknown) => void;
+}) {
+  const [date, setDate] = useState(lineup.name);
+  const [data, setData] = useState<LineupData>({ ...lineup.data, availability: lineup.data.availability ?? {} });
+  const [selected, setSelected] = useState<number | null>(null);
+  const [dirty, setDirty] = useState(false);
+
+  const formation = formations.find((f) => f.id === data.formation_id) ?? formations[0];
+  const tactic = tactics.find((t) => t.id === data.tactic_id);
+  const byId = (id: number | null) => users.find((u) => u.id === id);
+  const avail = (u: User): Availability | undefined => data.availability[String(u.id)];
+  const change = (next: LineupData) => { setData(next); setDirty(true); };
+
+  // The league fixture on this date, if there is one.
+  const team = league?.data?.team;
+  const fixture = team
+    ? [...league!.data!.fixtures, ...league!.data!.results].find((m) => m.kickoff.slice(0, 10) === date && (m.home === team || m.away === team))
+    : undefined;
+
+  const setAvailability = (u: User, a: Availability) => {
+    const next = { ...data.availability };
+    if (next[String(u.id)] === a) delete next[String(u.id)];
+    else next[String(u.id)] = a;
+    // someone who's out can't stay in the lineup
+    const out = next[String(u.id)] === "out";
+    change({
+      ...data, availability: next,
+      starters: out ? data.starters.map((s) => (s === u.id ? null : s)) : data.starters,
+      bench: out ? data.bench.filter((b) => b !== u.id) : data.bench,
+    });
+  };
+  // Putting someone in a slot takes them off the bench and out of any other slot.
+  const assign = (slot: number, userId: number | null) => change({
+    ...data,
+    starters: data.starters.map((s, i) => (i === slot ? userId : s === userId ? null : s)),
+    bench: data.bench.filter((b) => b !== userId),
+  });
+  const toggleBench = (userId: number) => change({
+    ...data,
+    starters: data.starters.map((s) => (s === userId ? null : s)),
+    bench: data.bench.includes(userId) ? data.bench.filter((b) => b !== userId) : [...data.bench, userId],
+  });
+
+  // Available players who play the slot's position first; anyone who's out last.
+  const forSlot = (label: string) => {
+    const want = slotPosition(label);
+    const p = (u: User) => (u.primary_position === want ? 0 : u.secondary_position === want ? 1 : 2);
+    return [...users].sort((x, y) => AVAIL_ORDER(avail(x)) - AVAIL_ORDER(avail(y)) || p(x) - p(y) || x.name.localeCompare(y.name));
+  };
+  const optionLabel = (u: User) =>
+    [u.name, u.primary_position && positionShort(u.primary_position), avail(u) === "out" ? "out" : avail(u) === "maybe" ? "maybe" : null]
+      .filter(Boolean).join(" · ");
+
+  const save = () => api.update("lineup", lineup.id, date, data).then(() => { setDirty(false); onChanged(); }).catch(onError);
+  const remove = () => api.remove("lineup", lineup.id).then(onChanged).catch(onError);
+
+  const counts = AVAILABILITY.map((a) => ({ ...a, n: users.filter((u) => avail(u) === a.id).length }));
+  const notAsked = users.filter((u) => !avail(u)).length;
+  const tokens = formation.data.slots.map((s, i) => {
+    const u = byId(data.starters[i]);
+    return { ...s, keeper: i === 0, name: firstName(u) ?? (isCoach ? "Tap to pick" : "—"), empty: !u };
+  });
+  const benchCandidates = users.filter((u) => !data.starters.includes(u.id) && !data.bench.includes(u.id) && avail(u) !== "out");
+  const tacticFrame = tactic?.data.attack.frames[0];
+
+  return (
+    <div className="game">
+      <section className="game-banner">
+        <div>
+          <span className="eyebrow-dark">{longDate(date)}</span>
+          <strong>{fixture ? `${fixture.home === team ? "v" : "at"} ${fixture.home === team ? fixture.away : fixture.home}` : "Kategna FC"}</strong>
+          {fixture && <span className="muted">{UK_TIME.format(new Date(fixture.kickoff))} kick-off · Euston</span>}
+        </div>
+        {isCoach && (
+          <label className="field compact">Date
+            <input type="date" value={date} onChange={(e) => { setDate(e.target.value); setDirty(true); }} />
+          </label>
+        )}
+      </section>
+
+      <section className="game-card">
+        <header>
+          <h3><span className="step">1</span>Available</h3>
+          <span className="avail-summary">
+            {counts.map((c) => <span key={c.id} className={`a-${c.id}`}>{c.n} {c.label.toLowerCase()}</span>)}
+            {notAsked > 0 && <span className="a-none">{notAsked} not asked</span>}
+          </span>
+        </header>
+        <ul className="avail-list">
+          {[...users].sort((x, y) => AVAIL_ORDER(avail(x)) - AVAIL_ORDER(avail(y)) || x.name.localeCompare(y.name)).map((u) => (
+            <li key={u.id} className={`avail-row ${avail(u) ? `is-${avail(u)}` : ""}`}>
+              <span className="avail-who">
+                <strong>{u.name}</strong>
+                <span className="muted">{u.primary_position ? positionShort(u.primary_position) : ""}{u.secondary_position ? ` / ${positionShort(u.secondary_position)}` : ""}</span>
+              </span>
+              {isCoach ? (
+                <span className="avail-toggle" role="radiogroup" aria-label={`Is ${u.name} available?`}>
+                  {AVAILABILITY.map((a) => (
+                    <button key={a.id} role="radio" aria-checked={avail(u) === a.id} className={`t-${a.id} ${avail(u) === a.id ? "on" : ""}`}
+                      onClick={() => setAvailability(u, a.id)} title={a.label}>
+                      <a.icon size={15} strokeWidth={2.6} /><span>{a.label}</span>
+                    </button>
+                  ))}
+                </span>
+              ) : (
+                <span className={`avail-badge ${avail(u) ? `b-${avail(u)}` : ""}`}>{AVAILABILITY.find((a) => a.id === avail(u))?.label ?? "Not asked"}</span>
               )}
-            </div>
-          ) : (
-            <div className="hero-match">
-              <span className="eyebrow">{data.name}</span>
-              <div className="fixture"><div className="side us"><span className="side-name">Season over</span></div></div>
-              <p className="when">We finished {ordinal(me.position)} with {me.points} points.</p>
-            </div>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="game-card">
+        <header>
+          <h3><span className="step">2</span>Lineup</h3>
+          {!isCoach && <span className="muted">{formation.name}</span>}
+        </header>
+        {isCoach && (
+          <div className="chips scroll-row" role="radiogroup" aria-label="Formation">
+            {formations.map((f) => (
+              <button key={f.id} role="radio" aria-checked={f.id === data.formation_id} className={`chip ${f.id === data.formation_id ? "on" : ""}`}
+                onClick={() => change({ ...data, formation_id: f.id })}>{f.name}</button>
+            ))}
+          </div>
+        )}
+        <div className="lineup-pitch">
+          <Pitch tokens={tokens} selected={isCoach ? selected : null} onSelect={isCoach ? setSelected : undefined} />
+          {isCoach && <p className="hint">Tap a position, then pick a player. Available players are listed first.</p>}
+        </div>
+        <ol className="notes">
+          {formation.data.slots.map((s, i) => (
+            <li key={i} className={selected === i ? "selected" : ""} onClick={() => setSelected(i)}>
+              <span className={`badge ${i === 0 ? "keeper" : ""}`}>{s.label}</span>
+              {isCoach ? (
+                <select value={data.starters[i] ?? ""} onFocus={() => setSelected(i)} onChange={(e) => assign(i, e.target.value ? Number(e.target.value) : null)}>
+                  <option value="">Nobody yet</option>
+                  {forSlot(s.label).map((u) => <option key={u.id} value={u.id}>{optionLabel(u)}</option>)}
+                </select>
+              ) : (
+                <span className={byId(data.starters[i]) ? "" : "muted"}>{byId(data.starters[i])?.name ?? "—"}</span>
+              )}
+            </li>
+          ))}
+        </ol>
+        <div className="field">Bench (rolling subs)
+          <div className="chips">
+            {data.bench.map((id) => (
+              <button key={id} className="chip on" disabled={!isCoach} onClick={() => toggleBench(id)}>{byId(id)?.name ?? "Removed player"}</button>
+            ))}
+            {data.bench.length === 0 && <span className="muted">Nobody on the bench yet.</span>}
+          </div>
+          {isCoach && benchCandidates.length > 0 && (
+            <>
+              <span className="sublabel">Tap to add to the bench:</span>
+              <div className="chips">
+                {benchCandidates.map((u) => (
+                  <button key={u.id} className={`chip ${avail(u) === "in" ? "avail" : ""}`} onClick={() => toggleBench(u.id)}>
+                    {u.name}{u.primary_position && <span className="chip-pos">{positionShort(u.primary_position)}</span>}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
         </div>
       </section>
 
-      <div className="md-grid">
-        <section className="md-card md-lineup">
-          <header><h3>Our lineup{next ? ` · ${UK_DAY.format(new Date(next.kickoff))}` : ""}</h3>
-            <button className="btn ghost small" onClick={onOpenLineup}>{lineup ? "Open" : isCoach ? "Plan it" : "Lineups"}<ArrowRight size={14} /></button>
-          </header>
-          {lineup && formation ? (
-            <div className="md-pitch">
-              <Pitch tokens={formation.data.slots.map((s, i) => ({ ...s, keeper: i === 0, name: name(lineup.data.starters[i]) ?? "—", empty: !lineup.data.starters[i] }))} />
-              {lineup.data.bench.length > 0 && <p className="muted bench">Bench: {lineup.data.bench.map((b) => name(b)).filter(Boolean).join(", ")}</p>}
+      <section className="game-card">
+        <header><h3><span className="step">3</span>Tactic</h3></header>
+        {isCoach && (
+          <select value={data.tactic_id ?? ""} onChange={(e) => change({ ...data, tactic_id: e.target.value ? Number(e.target.value) : null })} aria-label="Tactic">
+            <option value="">No tactic</option>
+            {tactics.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+        )}
+        {tactic && tacticFrame ? (
+          <button className="tactic-preview" onClick={() => onOpenTactic(tactic.id)}>
+            <div className="tp-pitch">
+              <Pitch small tokens={tacticFrame.positions.map((p, i) => ({ ...p, label: tactic.data.labels[i], keeper: i === 0 }))} arrows={tacticFrame.arrows} />
             </div>
-          ) : (
-            <div className="md-empty">
-              <CalendarPlus size={26} strokeWidth={1.6} />
-              <p>{isCoach ? "No lineup for this game yet." : "The coach hasn't posted the lineup yet."}</p>
-              {isCoach && <button className="btn primary" onClick={onOpenLineup}>Plan the lineup</button>}
+            <div className="tp-text">
+              <strong>{tactic.name}</strong>
+              <span className="muted">{tactic.data.description}</span>
+              <span className="tp-open">Open the tactic<ChevronRight size={15} /></span>
             </div>
-          )}
-        </section>
+          </button>
+        ) : (
+          !isCoach && <p className="muted">No tactic picked for this game.</p>
+        )}
+      </section>
 
-        <section className="md-card md-table">
-          <header><h3>{data.name.split(" - ")[0]}</h3><span className="muted small">{data.name.split(" - ").slice(1).join(" · ")}</span></header>
-          <table>
-            <thead><tr><th>#</th><th className="t-team">Team</th><th>P</th><th className="wide">W</th><th className="wide">D</th><th className="wide">L</th><th>GD</th><th>Pts</th></tr></thead>
-            <tbody>
-              {data.table.map((r) => (
-                <tr key={r.team} className={r.team === team ? "us" : r.team === opponent ? "next" : ""}>
-                  <td>{r.position}</td><td className="t-team">{r.team}{r.team === opponent && <span className="next-tag">next</span>}</td>
-                  <td>{r.played}</td><td className="wide">{r.won}</td><td className="wide">{r.drawn}</td><td className="wide">{r.lost}</td>
-                  <td>{r.goal_difference > 0 ? `+${r.goal_difference}` : r.goal_difference}</td><td className="pts">{r.points}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
+      <section className="game-card">
+        <header><h3>Notes for the team</h3></header>
+        {isCoach
+          ? <textarea rows={3} value={data.notes} placeholder="Meet time, bibs, who brings the ball…" onChange={(e) => change({ ...data, notes: e.target.value })} />
+          : <p className="prose">{data.notes || <span className="muted">No notes.</span>}</p>}
+        {isCoach && <div className="row end"><ConfirmButton label="Delete this game" confirm="Tap again to delete" onConfirm={remove} /></div>}
+      </section>
 
-        <section className="md-card">
-          <header><h3>Our results</h3><span className="muted small">{me.won}W {me.drawn}D {me.lost}L · {me.goals_for} scored</span></header>
-          <ul className="matches">
-            {ourResults.map((m) => {
-              const o = outcome(m, team);
-              return (
-                <li key={m.kickoff}>
-                  <span className={`badge-r r-${o.result}`}>{o.result}</span>
-                  <span className="m-opp">{o.home ? "v" : "at"} {o.opponent}</span>
-                  <span className="m-score">{o.us}–{o.them}</span>
-                  <span className="m-date">{UK_DAY.format(new Date(m.kickoff))}</span>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-
-        <section className="md-card">
-          <header><h3>Coming up</h3></header>
-          <ul className="matches">
-            {upcoming.map((m) => (
-              <li key={m.kickoff}>
-                <span className="m-time">{UK_TIME.format(new Date(m.kickoff))}</span>
-                <span className="m-opp">{m.home === team ? "v" : "at"} {m.home === team ? m.away : m.home}</span>
-                <span className="m-date">{UK_DAY.format(new Date(m.kickoff))}</span>
-              </li>
-            ))}
-            {upcoming.length === 0 && <li className="muted">No more fixtures this season.</li>}
-          </ul>
-        </section>
-      </div>
-
-      <p className="sync-note">
-        From <a href={league!.source ?? "#"} target="_blank" rel="noreferrer">PlayFootball's Players' Lounge</a>
-        {league!.fetched_at && <>, updated {ago(league!.fetched_at)}</>}.
-        {league!.error && <span className="sync-error"> The last check failed ({league!.error}), so this is the copy from before.</span>}
-        {isCoach && <button className="btn ghost small" onClick={refresh} disabled={refreshing}><RefreshCw size={13} className={refreshing ? "spin" : ""} />Refresh</button>}
-      </p>
+      {isCoach && dirty && (
+        <div className="save-bar">
+          <span>Unsaved changes</span>
+          <button className="btn primary" onClick={save}>Save</button>
+        </div>
+      )}
     </div>
   );
 }

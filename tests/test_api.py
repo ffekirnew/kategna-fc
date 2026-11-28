@@ -203,3 +203,13 @@ def test_old_databases_accept_resources(tmp_path, monkeypatch):
         video = {"url": "https://youtu.be/abcdefghijk", "topic": "defending"}
         assert c.post("/api/resources", json={"name": "Jockeying", "data": video}).status_code == 201
         assert [l["name"] for l in c.get("/api/lineups").json()] == ["2026-11-26"]
+
+
+def test_availability_is_kept_with_the_lineup(client):
+    coach = setup_coach(client)
+    formation = client.get("/api/formations").json()[0]
+    lineup = {"formation_id": formation["id"], "starters": [None] * 6, "availability": {str(coach["id"]): "maybe"}}
+    r = client.post("/api/lineups", json={"name": "2026-12-03", "data": lineup})
+    assert r.json()["data"]["availability"] == {str(coach["id"]): "maybe"}
+    bad = {**lineup, "availability": {str(coach["id"]): "probably"}}
+    assert client.post("/api/lineups", json={"name": "2026-12-10", "data": bad}).status_code == 422

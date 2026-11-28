@@ -1,9 +1,9 @@
-import { BookOpen, Ellipsis, House, LayoutGrid, LogOut, LucideIcon, Route, Shirt, SquarePlay, Users, X } from "lucide-react";
+import { BookOpen, Download, Ellipsis, House, LayoutGrid, LogOut, LucideIcon, Route, Shirt, SquarePlay, Users, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ApiError, Formation, LeagueInfo, Lineup, Resource, Tactic, User, api } from "./api";
 import { Formations } from "./Formations";
-import { Lineups } from "./Lineups";
 import { Login } from "./Login";
+import { Home } from "./Home";
 import { Matchday } from "./Matchday";
 import { Resources } from "./Resources";
 import { Rules } from "./Rules";
@@ -11,11 +11,11 @@ import { Squad } from "./Squad";
 import { Tactics } from "./Tactics";
 import { inTelegram, initData, startTelegram } from "./telegram";
 
-type View = "home" | "lineup" | "tactics" | "resources" | "squad" | "formations" | "rules";
+type View = "home" | "matchday" | "tactics" | "resources" | "squad" | "formations" | "rules";
 // The first four are used every week and sit in the phone's tab bar; the rest are under More.
 const VIEWS: { id: View; label: string; icon: LucideIcon; main: boolean }[] = [
-  { id: "home", label: "Matchday", icon: House, main: true },
-  { id: "lineup", label: "Lineup", icon: Shirt, main: true },
+  { id: "home", label: "Home", icon: House, main: true },
+  { id: "matchday", label: "Matchday", icon: Shirt, main: true },
   { id: "tactics", label: "Tactics", icon: Route, main: true },
   { id: "resources", label: "Resources", icon: SquarePlay, main: true },
   { id: "squad", label: "Squad", icon: Users, main: false },
@@ -114,14 +114,14 @@ function Club({ me, onLogout }: { me: User; onLogout: () => void }) {
 
       <main key={view} className={view === "home" ? "full" : ""}>
         {!loaded ? null : view === "home" ? (
-          <Matchday league={league} lineups={lineups} formations={formations} users={users} isCoach={isCoach}
-            onOpenLineup={() => go("lineup")} onLeague={setLeague} onError={onError} />
+          <Home league={league} lineups={lineups} formations={formations} users={users} isCoach={isCoach}
+            onOpenLineup={() => go("matchday")} onLeague={setLeague} onError={onError} />
         ) : view === "rules" ? (
           <Rules />
         ) : view === "resources" ? (
           <Resources resources={resources} isCoach={isCoach} onChanged={load} onError={onError} />
-        ) : view === "lineup" ? (
-          <Lineups lineups={lineups} formations={formations} tactics={tactics} users={users} isCoach={isCoach}
+        ) : view === "matchday" ? (
+          <Matchday lineups={lineups} formations={formations} tactics={tactics} users={users} league={league} isCoach={isCoach}
             onOpenTactic={(id) => { go("tactics"); setTacticId(id); }} onChanged={load} onError={onError} />
         ) : view === "tactics" ? (
           <Tactics tactics={tactics} formations={formations} isCoach={isCoach} openId={tacticId} onOpen={setTacticId}
@@ -156,6 +156,7 @@ function Club({ me, onLogout }: { me: User; onLogout: () => void }) {
                 <v.icon size={20} /><span>{v.label}</span>
               </button>
             ))}
+            <a className="more-item" href="/kategna-brand-kit.zip" download><Download size={20} /><span>Brand kit (zip)</span></a>
             <button className="more-item danger" onClick={onLogout}><LogOut size={20} /><span>Log out</span></button>
           </div>
         </div>

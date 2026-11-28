@@ -37,6 +37,8 @@ export interface LineupData {
   starters: (number | null)[];
   bench: number[];
   notes: string;
+  // set by coaches: user id to in/maybe/out
+  availability: Record<string, "in" | "maybe" | "out">;
 }
 
 // The league, synced from PlayFootball by the server. Kick-off times are ISO with the UK offset.

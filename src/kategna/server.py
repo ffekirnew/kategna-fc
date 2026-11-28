@@ -273,6 +273,8 @@ class LineupData(BaseModel):
     starters: list[int | None] = Field(min_length=SLOTS, max_length=SLOTS)
     bench: list[int] = Field(default_factory=list, max_length=20)
     notes: str = Field("", max_length=2000)
+    # who can play, set by a coach: user id (as a string, since it's a JSON key) to in/maybe/out
+    availability: dict[str, Literal["in", "maybe", "out"]] = Field(default_factory=dict, max_length=60)
 
 
 class ResourceData(BaseModel):
