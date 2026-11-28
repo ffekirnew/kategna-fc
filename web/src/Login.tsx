@@ -1,4 +1,3 @@
-import { ArrowRight } from "lucide-react";
 import { FormEvent, useState } from "react";
 import { User, api, firstName } from "./api";
 
@@ -74,7 +73,7 @@ export function Login({ setup, telegram, onDone }: { setup: boolean; telegram: b
           {error && <p className="login-error" role="alert">{error}</p>}
           {telegram && !error && <p className="login-tg">Just this once: after this, Telegram signs you in.</p>}
           <button className="go" disabled={busy}>
-            {busy ? "…" : setup ? "Create coach account" : <>Let's go <ArrowRight size={18} strokeWidth={2.5} /></>}
+            {busy ? "Signing in…" : setup ? "Create coach account" : "Sign in"}
           </button>
         </form>
 
