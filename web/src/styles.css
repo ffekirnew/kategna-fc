@@ -756,6 +756,13 @@ a.more-item { text-decoration: none; }
 
 .hint.left { text-align: left; }
 
+.captain-toggle { align-self: flex-start; }
+.captain-toggle.on { border-color: #e2b322; background: #fff6d6; color: #5a4100; }
+.armband-swatch {
+  display: inline-grid; place-items: center; width: 22px; height: 15px; border-radius: 3px; background: #f2c230;
+  color: #5a4100; font-size: 10px; font-weight: 900; box-shadow: inset 0 0 0 1px #b8890f;
+}
+
 @media (max-width: 760px) {
   .squad-layout .stats-card { grid-column: auto; order: 0; }
   .squad-layout .depth { grid-row: auto; order: 1; }

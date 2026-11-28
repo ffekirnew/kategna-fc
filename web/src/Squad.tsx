@@ -122,6 +122,14 @@ export function Shirt({ user }: { user: User }) {
         <path d="M31 47 Q30 86 30.5 123" stroke="#c22d25" strokeWidth="2.2" fill="none" />
         <path d="M89 47 Q90 86 89.5 123" stroke="#c22d25" strokeWidth="2.2" fill="none" />
         <path d="M2 41 L15 55 M118 41 L105 55" stroke="#c22d25" strokeWidth="5.5" fill="none" />
+        {/* the captain's armband, on the left arm: from behind, that's the sleeve on our left */}
+        {user.captain && (
+          <g>
+            <polygon points="5.6,36.0 12.3,26.9 22.6,50.1 17.6,53.3" fill="#f2c230" stroke="#b8890f" strokeWidth="0.8" strokeLinejoin="round" />
+            <text x="14.6" y="41.4" transform="rotate(47 14.6 41.4)" textAnchor="middle" dominantBaseline="central"
+              fontSize="7.5" fontWeight="900" fill="#5a4100" fontFamily="Familjen Grotesk, sans-serif">C</text>
+          </g>
+        )}
       </g>
       {/* the collar: a red band, with the inside of the neck behind it */}
       <path d="M41 9 Q60 17 79 9 Q60 13 41 9 Z" fill="#cfc6b9" />
@@ -235,6 +243,7 @@ export function Squad({ users, lineups, me, onChanged, onError }: {
                   {u.primary_position ? positionShort(u.primary_position) : "No position"}
                   {u.secondary_position && ` / ${positionShort(u.secondary_position)}`}
                   {u.role === "coach" && " · Coach"}
+                  {u.captain && " · Captain"}
                 </span>
                 {u.joined_on && <span className="muted since">since {joinedLabel(u.joined_on)}</span>}
                 {stats.get(u.id) && <span className="card-stats">{statLine(stats.get(u.id)!)}</span>}
@@ -342,7 +351,7 @@ function MemberSheet({ user, stats, me, onClose, onChanged, onError }: {
           <div className="member-facts">
             <span>{user.primary_position ? positionLabel(user.primary_position) : "No position yet"}</span>
             {user.secondary_position && <span className="muted">Also {positionLabel(user.secondary_position).toLowerCase()}</span>}
-            <span className="muted">{user.role === "coach" ? "Coach" : "Player"}{user.telegram ? " · on Telegram" : ""}</span>
+            <span className="muted">{user.captain ? "Captain · " : ""}{user.role === "coach" ? "Coach" : "Player"}{user.telegram ? " · on Telegram" : ""}</span>
             {user.joined_on && <span className="muted">Joined {joinedLabel(user.joined_on)}</span>}
             {isCoach && <span className="muted small">{user.email}</span>}
           </div>
@@ -389,6 +398,10 @@ function MemberSheet({ user, stats, me, onClose, onChanged, onError }: {
                 </label>
               )}
             </div>
+            <button type="button" className={`btn captain-toggle ${user.captain ? "on" : ""}`} aria-pressed={user.captain}
+              onClick={() => patch({ captain: !user.captain }, user.captain ? `${user.name} is no longer captain.` : `${user.name} is now captain.`)}>
+              <span className="armband-swatch">C</span>{user.captain ? "Captain · tap to remove" : "Make captain"}
+            </button>
             {note && <p className="ok">{note}</p>}
             {user.telegram && (
               <div className="row"><button className="btn" onClick={() => api.telegramUnlink(user.id).then(onChanged).catch(onError)}>Unlink Telegram</button></div>

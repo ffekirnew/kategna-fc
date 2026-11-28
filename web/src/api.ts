@@ -23,8 +23,9 @@ export const callName = (u: { id: number; name: string }) => {
   const parts = u.name.trim().split(/\s+/);
   return twin && parts.length > 1 ? `${first} ${parts[parts.length - 1][0].toUpperCase()}.` : first;
 };
-// with the shirt number in front, where there is one
-export const kitName = (u: { id: number; name: string; number: number | null }) => (u.number ? `${u.number} ${callName(u)}` : callName(u));
+// with the shirt number in front, where there is one, and (C) after the captain
+export const kitName = (u: { id: number; name: string; number: number | null; captain?: boolean }) =>
+  `${u.number ? `${u.number} ` : ""}${callName(u)}${u.captain ? " (C)" : ""}`;
 
 // "Mar 2024" from "2024-03" or "2024-03-14".
 export const joinedLabel = (j: string | null) =>
@@ -39,6 +40,8 @@ export interface User {
   number: number | null;
   // when they joined the club: "2024-03" or "2024-03-14"
   joined_on: string | null;
+  // the club captain: one at a time
+  captain: boolean;
   // false for an account still on its old password, which should set a PIN
   has_pin: boolean;
 }
@@ -138,7 +141,7 @@ export const api = {
   users: () => request<User[]>("GET", "/users"),
   createUser: (b: { name: string; email: string; pin: string; role: Role; number: number | null; joined_on: string | null; primary_position: Position | null; secondary_position: Position | null }) =>
     request<User>("POST", "/users", b),
-  updateUser: (id: number, b: { name?: string; role?: Role; pin?: string; number?: number | null; joined_on?: string | null; primary_position?: Position | null; secondary_position?: Position | null }) =>
+  updateUser: (id: number, b: { name?: string; role?: Role; pin?: string; number?: number | null; joined_on?: string | null; captain?: boolean; primary_position?: Position | null; secondary_position?: Position | null }) =>
     request<User>("PATCH", `/users/${id}`, b),
   videoInfo: (url: string) => request<{ title: string; channel: string }>("GET", `/video-info?url=${encodeURIComponent(url)}`),
   deleteUser: (id: number) => request<void>("DELETE", `/users/${id}`),

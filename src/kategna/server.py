@@ -135,7 +135,8 @@ def init_db() -> None:
             conn.execute("ALTER TABLE users ADD COLUMN telegram_id INTEGER")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_telegram ON users(telegram_id)")
         for column, kind in (("primary_position", "TEXT"), ("secondary_position", "TEXT"), ("number", "INTEGER"),
-                             ("pin_set", "INTEGER NOT NULL DEFAULT 0"), ("joined_on", "TEXT")):
+                             ("pin_set", "INTEGER NOT NULL DEFAULT 0"), ("joined_on", "TEXT"),
+                             ("captain", "INTEGER NOT NULL DEFAULT 0")):
             if column not in [r["name"] for r in conn.execute("PRAGMA table_info(users)")]:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {column} {kind}")
         conn.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
@@ -217,6 +218,7 @@ def user_dict(row: sqlite3.Row) -> dict:
         "telegram": row["telegram_id"] is not None,
         "primary_position": row["primary_position"], "secondary_position": row["secondary_position"],
         "number": row["number"], "has_pin": bool(row["pin_set"]), "joined_on": row["joined_on"],
+        "captain": bool(row["captain"]),
     }
 
 
@@ -397,6 +399,8 @@ class UserPatch(BaseModel):
     # sent as null to clear
     number: ShirtNumber | None = None
     joined_on: Joined | None = None
+    # true makes them captain and takes it from whoever had it; false takes it away
+    captain: bool | None = None
     primary_position: Position | None = None
     secondary_position: Position | None = None
 
@@ -560,6 +564,11 @@ def update_user(user_id: int, body: UserPatch, user: Coach):
             conn.execute("UPDATE users SET name = ? WHERE id = ?", (body.name, user_id))
         if body.role is not None:
             conn.execute("UPDATE users SET role = ? WHERE id = ?", (body.role, user_id))
+        if body.captain is not None:
+            # one captain at a time
+            if body.captain:
+                conn.execute("UPDATE users SET captain = 0")
+            conn.execute("UPDATE users SET captain = ? WHERE id = ?", (int(body.captain), user_id))
         for column in ("primary_position", "secondary_position", "joined_on"):
             if column in body.model_fields_set:
                 conn.execute(f"UPDATE users SET {column} = ? WHERE id = ?", (getattr(body, column), user_id))

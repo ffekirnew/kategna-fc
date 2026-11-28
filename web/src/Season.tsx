@@ -358,7 +358,7 @@ function PlayedGame({ game, title, formations, tactics, users, isCoach, onBack, 
             <div className="lineup-pitch">
               <Pitch tokens={formation.data.slots.map((s, i) => {
                 const u = byId(lineup!.data.starters[i]);
-                return { ...s, label: u?.number ? String(u.number) : s.label, keeper: i === 0, name: u ? callName(u) : "—", empty: !u };
+                return { ...s, label: u?.number ? String(u.number) : s.label, keeper: i === 0, name: u ? `${callName(u)}${u.captain ? " (C)" : ""}` : "—", empty: !u };
               })} />
             </div>
           ) : (

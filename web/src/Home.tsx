@@ -176,7 +176,7 @@ export function Home({ nudge, league, lineups, formations, users, isCoach, onOpe
           </header>
           {lineup && formation ? (
             <div className="md-pitch">
-              <Pitch tokens={formation.data.slots.map((s, i) => ({ ...s, keeper: i === 0, label: player(lineup.data.starters[i])?.number ? String(player(lineup.data.starters[i])!.number) : s.label, name: player(lineup.data.starters[i]) ? callName(player(lineup.data.starters[i])!) : "—", empty: !lineup.data.starters[i] }))} />
+              <Pitch tokens={formation.data.slots.map((s, i) => ({ ...s, keeper: i === 0, label: player(lineup.data.starters[i])?.number ? String(player(lineup.data.starters[i])!.number) : s.label, name: player(lineup.data.starters[i]) ? `${callName(player(lineup.data.starters[i])!)}${player(lineup.data.starters[i])!.captain ? " (C)" : ""}` : "—", empty: !lineup.data.starters[i] }))} />
               {lineup.data.bench.length > 0 && <p className="muted bench">Bench: {lineup.data.bench.map((b) => player(b)).filter((u): u is User => !!u).map(kitName).join(", ")}</p>}
             </div>
           ) : (

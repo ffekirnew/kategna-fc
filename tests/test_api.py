@@ -324,3 +324,13 @@ def test_who_played_is_kept_without_a_lineup(client):
     game = {"formation_id": formation["id"], "starters": [None] * 6, "played": [coach["id"], coach["id"]]}
     r = client.post("/api/lineups", json={"name": "2026-10-15", "data": game})
     assert r.json()["data"]["played"] == [coach["id"]]
+
+
+def test_one_captain_at_a_time(client):
+    coach = setup_coach(client)
+    abel = client.post("/api/users", json={"name": "Abel T", "email": "abel@example.com", "pin": "4321"}).json()
+    assert client.patch(f"/api/users/{coach['id']}", json={"captain": True}).json()["captain"] is True
+    assert client.patch(f"/api/users/{abel['id']}", json={"captain": True}).json()["captain"] is True
+    captains = [u["name"] for u in client.get("/api/users").json() if u["captain"]]
+    assert captains == ["Abel T"]
+    assert client.patch(f"/api/users/{abel['id']}", json={"captain": False}).json()["captain"] is False

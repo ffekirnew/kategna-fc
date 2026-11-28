@@ -100,7 +100,7 @@ export function Game({ lineup, formations, tactics, users, league, isCoach, onOp
   const tokens = formation.data.slots.map((s, i) => {
     const u = byId(data.starters[i]);
     // a picked player shows their number in the circle and their surname beneath it
-    return { ...s, label: u?.number ? String(u.number) : s.label, keeper: i === 0, name: u ? callName(u) : isCoach ? "Tap to pick" : "—", empty: !u };
+    return { ...s, label: u?.number ? String(u.number) : s.label, keeper: i === 0, name: u ? `${callName(u)}${u.captain ? " (C)" : ""}` : isCoach ? "Tap to pick" : "—", empty: !u };
   });
   const benchCandidates = users.filter((u) => !data.starters.includes(u.id) && !data.bench.includes(u.id) && avail(u) !== "out");
 
