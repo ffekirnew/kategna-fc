@@ -1,6 +1,6 @@
 import { BookOpen, CalendarDays, Download, KeyRound, Ellipsis, House, LayoutGrid, LogOut, LucideIcon, Route, Shirt, SquarePlay, Users, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ApiError, Formation, LeagueInfo, Lineup, Resource, Tactic, User, api } from "./api";
+import { ApiError, Formation, LeagueInfo, Lineup, Resource, Tactic, User, api, setRoster } from "./api";
 import { Formations } from "./Formations";
 import { Login } from "./Login";
 import { Home } from "./Home";
@@ -89,7 +89,7 @@ function Club({ me, onMe, onLogout }: { me: User; onMe: (u: User) => void; onLog
       api.users(), api.list<Formation["data"]>("formation"), api.list<Tactic["data"]>("tactic"),
       api.list<Lineup["data"]>("lineup"), api.list<Resource["data"]>("resource"),
     ])
-      .then(([u, f, t, l, r]) => { setUsers(u); setFormations(f); setTactics(t); setLineups(l); setResources(r); setLoaded(true); })
+      .then(([u, f, t, l, r]) => { setRoster(u); setUsers(u); setFormations(f); setTactics(t); setLineups(l); setResources(r); setLoaded(true); })
       .catch(onError);
 
   useEffect(() => {

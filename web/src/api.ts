@@ -12,7 +12,19 @@ export const surname = (name: string) => {
   const parts = name.trim().split(/\s+/);
   return (parts.length > 1 ? parts[parts.length - 1] : parts[0]).toUpperCase();
 };
-export const kitName = (u: { name: string; number: number | null }) => (u.number ? `${u.number} ${surname(u.name)}` : surname(u.name));
+// What players are called in lineups, tables and the depth chart: their first name, with the
+// last initial added when two people share one. The roster is set when the squad loads.
+let roster: { id: number; name: string }[] = [];
+export const setRoster = (users: { id: number; name: string }[]) => { roster = users; };
+export const firstName = (name: string) => name.trim().split(/\s+/)[0];
+export const callName = (u: { id: number; name: string }) => {
+  const first = firstName(u.name);
+  const twin = roster.some((r) => r.id !== u.id && firstName(r.name).toLowerCase() === first.toLowerCase());
+  const parts = u.name.trim().split(/\s+/);
+  return twin && parts.length > 1 ? `${first} ${parts[parts.length - 1][0].toUpperCase()}.` : first;
+};
+// with the shirt number in front, where there is one
+export const kitName = (u: { id: number; name: string; number: number | null }) => (u.number ? `${u.number} ${callName(u)}` : callName(u));
 
 // "Mar 2024" from "2024-03" or "2024-03-14".
 export const joinedLabel = (j: string | null) =>

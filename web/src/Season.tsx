@@ -1,7 +1,7 @@
 import { CalendarPlus, ChevronRight, Minus, Plus } from "lucide-react";
 import { useState } from "react";
 import {
-  Formation, LeagueInfo, Lineup, LineupData, Tactic, User, api, kitName, longDate, surname,
+  Formation, LeagueInfo, Lineup, LineupData, Tactic, User, api, callName, kitName, longDate,
 } from "./api";
 import { Game } from "./Matchday";
 import { Pitch } from "./Pitch";
@@ -358,7 +358,7 @@ function PlayedGame({ game, title, formations, tactics, users, isCoach, onBack, 
             <div className="lineup-pitch">
               <Pitch tokens={formation.data.slots.map((s, i) => {
                 const u = byId(lineup!.data.starters[i]);
-                return { ...s, label: u?.number ? String(u.number) : s.label, keeper: i === 0, name: u ? surname(u.name) : "—", empty: !u };
+                return { ...s, label: u?.number ? String(u.number) : s.label, keeper: i === 0, name: u ? callName(u) : "—", empty: !u };
               })} />
             </div>
           ) : (

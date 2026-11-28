@@ -1,6 +1,6 @@
 import { ArrowRight, CalendarPlus, MapPin, RefreshCw } from "lucide-react";
 import { ReactNode, useEffect, useState } from "react";
-import { Formation, LeagueInfo, LeagueMatch, LeagueRow, Lineup, User, api, kitName, surname } from "./api";
+import { Formation, LeagueInfo, LeagueMatch, LeagueRow, Lineup, User, api, callName, kitName } from "./api";
 import { Pitch } from "./Pitch";
 import { InstallCard } from "./install";
 import { VENUE_MAP } from "./rules";
@@ -176,7 +176,7 @@ export function Home({ nudge, league, lineups, formations, users, isCoach, onOpe
           </header>
           {lineup && formation ? (
             <div className="md-pitch">
-              <Pitch tokens={formation.data.slots.map((s, i) => ({ ...s, keeper: i === 0, label: player(lineup.data.starters[i])?.number ? String(player(lineup.data.starters[i])!.number) : s.label, name: player(lineup.data.starters[i]) ? surname(player(lineup.data.starters[i])!.name) : "—", empty: !lineup.data.starters[i] }))} />
+              <Pitch tokens={formation.data.slots.map((s, i) => ({ ...s, keeper: i === 0, label: player(lineup.data.starters[i])?.number ? String(player(lineup.data.starters[i])!.number) : s.label, name: player(lineup.data.starters[i]) ? callName(player(lineup.data.starters[i])!) : "—", empty: !lineup.data.starters[i] }))} />
               {lineup.data.bench.length > 0 && <p className="muted bench">Bench: {lineup.data.bench.map((b) => player(b)).filter((u): u is User => !!u).map(kitName).join(", ")}</p>}
             </div>
           ) : (
