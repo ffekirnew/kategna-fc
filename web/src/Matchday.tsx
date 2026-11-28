@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowUp, CalendarPlus, Check, ChevronRight, HelpCircle, Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
-  Formation, LeagueInfo, Lineup, LineupData, Position, Tactic, User, api, longDate, nextThursday, positionShort,
+  Formation, LeagueInfo, Lineup, LineupData, Position, Tactic, User, api, longDate, nextThursday, positionShort, kitName, surname,
 } from "./api";
 import { Pitch } from "./Pitch";
 import { ConfirmButton, Empty } from "./ui";
@@ -25,7 +25,6 @@ function slotPosition(label: string): Position {
   return "striker";
 }
 
-const firstName = (u?: User) => u?.name.split(/\s+/)[0];
 const UK_TIME = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
 
 export function Matchday({ lineups, formations, tactics, users, league, isCoach, onOpenTactic, onChanged, onError }: {
@@ -154,7 +153,8 @@ function Game({ lineup, formations, tactics, users, league, isCoach, onOpenTacti
   const notAsked = users.filter((u) => !avail(u)).length;
   const tokens = formation.data.slots.map((s, i) => {
     const u = byId(data.starters[i]);
-    return { ...s, keeper: i === 0, name: firstName(u) ?? (isCoach ? "Tap to pick" : "—"), empty: !u };
+    // a picked player shows their number in the circle and their surname beneath it
+    return { ...s, label: u?.number ? String(u.number) : s.label, keeper: i === 0, name: u ? surname(u.name) : isCoach ? "Tap to pick" : "—", empty: !u };
   });
   const benchCandidates = users.filter((u) => !data.starters.includes(u.id) && !data.bench.includes(u.id) && avail(u) !== "out");
 
@@ -232,7 +232,7 @@ function Game({ lineup, formations, tactics, users, league, isCoach, onOpenTacti
                   {forSlot(s.label).map((u) => <option key={u.id} value={u.id}>{optionLabel(u)}</option>)}
                 </select>
               ) : (
-                <span className={byId(data.starters[i]) ? "" : "muted"}>{byId(data.starters[i])?.name ?? "—"}</span>
+                <span className={byId(data.starters[i]) ? "" : "muted"}>{byId(data.starters[i]) ? kitName(byId(data.starters[i])!) : "—"}</span>
               )}
             </li>
           ))}
@@ -240,7 +240,7 @@ function Game({ lineup, formations, tactics, users, league, isCoach, onOpenTacti
         <div className="field">Bench (rolling subs)
           <div className="chips">
             {data.bench.map((id) => (
-              <button key={id} className="chip on" disabled={!isCoach} onClick={() => toggleBench(id)}>{byId(id)?.name ?? "Removed player"}</button>
+              <button key={id} className="chip on" disabled={!isCoach} onClick={() => toggleBench(id)}>{byId(id) ? kitName(byId(id)!) : "Removed player"}</button>
             ))}
             {data.bench.length === 0 && <span className="muted">Nobody on the bench yet.</span>}
           </div>
@@ -250,7 +250,7 @@ function Game({ lineup, formations, tactics, users, league, isCoach, onOpenTacti
               <div className="chips">
                 {benchCandidates.map((u) => (
                   <button key={u.id} className={`chip ${avail(u) === "in" ? "avail" : ""}`} onClick={() => toggleBench(u.id)}>
-                    {u.name}{u.primary_position && <span className="chip-pos">{positionShort(u.primary_position)}</span>}
+                    {kitName(u)}{u.primary_position && <span className="chip-pos">{positionShort(u.primary_position)}</span>}
                   </button>
                 ))}
               </div>

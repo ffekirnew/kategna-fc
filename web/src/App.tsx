@@ -18,8 +18,8 @@ const VIEWS: { id: View; label: string; icon: LucideIcon; main: boolean }[] = [
   { id: "home", label: "Home", icon: House, main: true },
   { id: "matchday", label: "Matchday", icon: Shirt, main: true },
   { id: "tactics", label: "Tactics", icon: Route, main: true },
-  { id: "resources", label: "Resources", icon: SquarePlay, main: true },
-  { id: "squad", label: "Squad", icon: Users, main: false },
+  { id: "squad", label: "Squad", icon: Users, main: true },
+  { id: "resources", label: "Resources", icon: SquarePlay, main: false },
   { id: "formations", label: "Formations", icon: LayoutGrid, main: false },
   { id: "rules", label: "Rules", icon: BookOpen, main: false },
 ];

@@ -7,6 +7,13 @@ export const POSITIONS: { id: Position; label: string; short: string }[] = [
   { id: "winger", label: "Winger", short: "WNG" },
   { id: "striker", label: "Striker", short: "ST" },
 ];
+// Kit style, as on the back of a shirt: the surname, and the number before it where there is one.
+export const surname = (name: string) => {
+  const parts = name.trim().split(/\s+/);
+  return (parts.length > 1 ? parts[parts.length - 1] : parts[0]).toUpperCase();
+};
+export const kitName = (u: { name: string; number: number | null }) => (u.number ? `${u.number} ${surname(u.name)}` : surname(u.name));
+
 export const positionLabel = (p: Position | null) => POSITIONS.find((x) => x.id === p)?.label ?? "";
 export const positionShort = (p: Position | null) => POSITIONS.find((x) => x.id === p)?.short ?? "";
 

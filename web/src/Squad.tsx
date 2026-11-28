@@ -1,6 +1,6 @@
 import { UserPlus, X } from "lucide-react";
-import { FormEvent, useState } from "react";
-import { POSITIONS, Position, Role, User, api, positionLabel, positionShort } from "./api";
+import { FormEvent, useId, useState } from "react";
+import { POSITIONS, Position, Role, User, api, kitName, positionLabel, positionShort, surname } from "./api";
 import { Pitch } from "./Pitch";
 import { ConfirmButton } from "./ui";
 
@@ -43,7 +43,6 @@ const top = (y: number) => `${((y + 2) / 104) * 100}%`;
 const NEEDED: Record<Position, number> = { keeper: 2, defender: 3, midfielder: 3, winger: 3, striker: 2 };
 
 function DepthPitch({ users }: { users: User[] }) {
-  const first = (u: User) => u.name.split(/\s+/)[0];
   return (
     <section className="depth" aria-label="Squad depth by position">
       <div className="depth-pitch">
@@ -62,8 +61,8 @@ function DepthPitch({ users }: { users: User[] }) {
                   {positionShort(z.pos)} <b>{primary.length}</b>{secondary.length > 0 && <i>+{secondary.length}</i>}
                 </span>
               )}
-              {pick(primary).map((u) => <span key={u.id} className="zone-name">{first(u)}</span>)}
-              {pick(secondary).map((u) => <span key={u.id} className="zone-name alt">{first(u)}</span>)}
+              {pick(primary).map((u) => <span key={u.id} className="zone-name">{kitName(u)}</span>)}
+              {pick(secondary).map((u) => <span key={u.id} className="zone-name alt">{kitName(u)}</span>)}
               {z.side === undefined && total === 0 && <span className="zone-name empty">Nobody</span>}
             </div>
           );
@@ -80,23 +79,59 @@ function DepthPitch({ users }: { users: User[] }) {
   );
 }
 
-const surname = (name: string) => {
-  const parts = name.trim().split(/\s+/);
-  return (parts.length > 1 ? parts[parts.length - 1] : parts[0]).toUpperCase();
-};
 const digits = (v: string) => v.replace(/\D/g, "").slice(0, 6);
 const shirtNumber = (v: string) => (v === "" ? null : Math.min(99, Math.max(1, Number(v.replace(/\D/g, "")) || 1)));
 
-// The back of the white home shirt, with the surname and number printed in red.
+// The back of the white home shirt: set-in sleeves, a red crew collar, red cuffs and side
+// seams, soft fabric shading, the surname arched across the shoulders and a bold number.
 export function Shirt({ user }: { user: User }) {
+  const id = useId().replace(/:/g, "");
   const name = surname(user.name);
+  const body =
+    "M41 9 Q60 17 79 9 L99 15 Q111 20 118 41 L105 55 Q97 50 91 46 Q93 86 92 123 Q60 130 28 123 Q27 86 29 46 Q23 50 15 55 L2 41 Q9 20 21 15 Z";
   return (
-    <svg className="shirt" viewBox="0 0 100 104" role="img" aria-label={`${user.name}${user.number ? `, number ${user.number}` : ""}`}>
-      <path className="shirt-body" d="M30 6 L40 2 Q50 9 60 2 L70 6 L96 22 L86 42 L76 36 L76 100 L24 100 L24 36 L14 42 L4 22 Z" />
-      <path className="shirt-trim" d="M40 2 Q50 9 60 2" />
-      <path className="shirt-trim" d="M96 22 L86 42 M4 22 L14 42" />
-      <text className="shirt-name" x="50" y="34" textLength={name.length > 8 ? 46 : undefined} lengthAdjust="spacingAndGlyphs">{name}</text>
-      <text className="shirt-number" x="50" y="80">{user.number ?? "–"}</text>
+    <svg className="shirt" viewBox="0 0 120 132" role="img" aria-label={`${user.name}${user.number ? `, number ${user.number}` : ""}`}>
+      <defs>
+        <clipPath id={`${id}c`}><path d={body} /></clipPath>
+        {/* light from the left: the far side and the edges of the body fall into shade */}
+        <linearGradient id={`${id}s`} x1="0" x2="1" y1="0" y2="0">
+          <stop offset="0" stopColor="#e7e1d8" />
+          <stop offset="0.22" stopColor="#ffffff" />
+          <stop offset="0.62" stopColor="#fbf9f6" />
+          <stop offset="1" stopColor="#dcd5ca" />
+        </linearGradient>
+        <linearGradient id={`${id}v`} x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0.6" stopColor="#000" stopOpacity="0" />
+          <stop offset="1" stopColor="#000" stopOpacity="0.07" />
+        </linearGradient>
+        {/* a fine mesh, as on a match shirt */}
+        <pattern id={`${id}m`} width="2.4" height="2.4" patternUnits="userSpaceOnUse">
+          <circle cx="1.2" cy="1.2" r="0.42" fill="#000" fillOpacity="0.05" />
+        </pattern>
+        <path id={`${id}a`} d="M30 44 Q60 33 90 44" />
+      </defs>
+      <path d={body} fill={`url(#${id}s)`} />
+      <g clipPath={`url(#${id}c)`}>
+        <rect width="120" height="132" fill={`url(#${id}m)`} />
+        <rect width="120" height="132" fill={`url(#${id}v)`} />
+        {/* folds where the sleeves meet the body, and down the back */}
+        <path d="M29 46 Q34 70 31 98" stroke="#000" strokeOpacity="0.06" strokeWidth="3" fill="none" />
+        <path d="M91 46 Q86 70 89 98" stroke="#000" strokeOpacity="0.08" strokeWidth="3" fill="none" />
+        <path d="M58 20 Q55 70 60 126" stroke="#fff" strokeOpacity="0.45" strokeWidth="7" fill="none" />
+        {/* red side seams and cuffs */}
+        <path d="M31 47 Q30 86 30.5 123" stroke="#c22d25" strokeWidth="2.2" fill="none" />
+        <path d="M89 47 Q90 86 89.5 123" stroke="#c22d25" strokeWidth="2.2" fill="none" />
+        <path d="M2 41 L15 55 M118 41 L105 55" stroke="#c22d25" strokeWidth="5.5" fill="none" />
+      </g>
+      {/* the collar: a red band, with the inside of the neck behind it */}
+      <path d="M41 9 Q60 17 79 9 Q60 13 41 9 Z" fill="#cfc6b9" />
+      <path d="M40 8.5 Q60 17.5 80 8.5" stroke="#c22d25" strokeWidth="3.6" fill="none" strokeLinecap="round" />
+      <path d={body} fill="none" stroke="#cdc5b9" strokeWidth="0.8" strokeLinejoin="round" />
+      {/* long surnames get a smaller size so they stay on the shoulders */}
+      <text className="shirt-name" fontSize={name.length > 9 ? Math.max(6, (10 * 9) / name.length) : 10}>
+        <textPath href={`#${id}a`} startOffset="50%">{name}</textPath>
+      </text>
+      <text className="shirt-number" x="60" y="99">{user.number ?? "–"}</text>
     </svg>
   );
 }
