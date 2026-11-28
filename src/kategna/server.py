@@ -5,6 +5,7 @@ tactics and lineups are stored as validated JSON documents in one table, since t
 UI always reads and writes them whole.
 """
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -24,6 +25,8 @@ from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from kategna import league, starters
+
 DB_PATH = os.environ.get("KATEGNA_DB", "kategna.db")
 WEB_DIR = os.environ.get("KATEGNA_WEB_DIR", str(Path(__file__).resolve().parents[2] / "web" / "dist"))
 COOKIE = "kategna_session"
@@ -38,10 +41,20 @@ BOT_TOKEN = os.environ.get("KATEGNA_TELEGRAM_BOT_TOKEN", "")
 SITE_URL = os.environ.get("KATEGNA_URL", "https://kategna.ffserver.cc")
 # How old Telegram's signed launch data may be before it's refused.
 TELEGRAM_MAX_AGE = 24 * 3600
+# The league page the table, results and fixtures are read from. Empty turns the sync off.
+LEAGUE_URL = os.environ.get(
+    "KATEGNA_LEAGUE_URL", "https://www.playfootball.net/venues/euston/players-lounge/3955/16827/192"
+)
+TEAM_NAME = os.environ.get("KATEGNA_TEAM_NAME", "Kategna")
+LEAGUE_SYNC_HOURS = float(os.environ.get("KATEGNA_LEAGUE_SYNC_HOURS", "3"))
 SLOTS = 6  # a keeper and five outfield players
 
 Role = Literal["coach", "player"]
-Kind = Literal["formation", "tactic", "lineup"]
+Kind = Literal["formation", "tactic", "lineup", "resource"]
+# Where a player plays; each account has a primary and, optionally, a secondary position.
+Position = Literal["keeper", "defender", "midfielder", "winger", "striker"]
+# What a linked video is about, for grouping the Resources page.
+Topic = Literal["pressing", "defending", "attacking", "set-pieces", "keeping", "fitness", "other"]
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
@@ -57,9 +70,16 @@ CREATE TABLE IF NOT EXISTS sessions (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   expires_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS league (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  data TEXT,
+  fetched_at TEXT,
+  checked_at TEXT,
+  error TEXT
+);
 CREATE TABLE IF NOT EXISTS docs (
   id INTEGER PRIMARY KEY,
-  kind TEXT NOT NULL CHECK (kind IN ('formation', 'tactic', 'lineup')),
+  kind TEXT NOT NULL,
   name TEXT NOT NULL,
   data TEXT NOT NULL,
   updated_at TEXT NOT NULL,
@@ -114,6 +134,22 @@ def init_db() -> None:
         if "telegram_id" not in [r["name"] for r in conn.execute("PRAGMA table_info(users)")]:
             conn.execute("ALTER TABLE users ADD COLUMN telegram_id INTEGER")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_telegram ON users(telegram_id)")
+        for column in ("primary_position", "secondary_position"):
+            if column not in [r["name"] for r in conn.execute("PRAGMA table_info(users)")]:
+                conn.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
+        conn.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
+        # Databases from before resources limited `kind` with a CHECK, which SQLite can't
+        # drop in place: copy the table without it.
+        docs_sql = conn.execute("SELECT sql FROM sqlite_master WHERE name = 'docs'").fetchone()["sql"]
+        if "CHECK" in docs_sql:
+            conn.executescript("""
+                CREATE TABLE docs_new (
+                  id INTEGER PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, data TEXT NOT NULL,
+                  updated_at TEXT NOT NULL, updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL);
+                INSERT INTO docs_new SELECT id, kind, name, data, updated_at, updated_by FROM docs;
+                DROP TABLE docs;
+                ALTER TABLE docs_new RENAME TO docs;
+            """)
         if conn.execute("SELECT COUNT(*) FROM docs WHERE kind = 'formation'").fetchone()[0] == 0:
             for name, (description, slots) in DEFAULT_FORMATIONS.items():
                 data = {"description": description, "slots": [{"label": l, "x": x, "y": y} for l, x, y in slots]}
@@ -121,6 +157,15 @@ def init_db() -> None:
                     "INSERT INTO docs (kind, name, data, updated_at) VALUES ('formation', ?, ?, ?)",
                     (name, json.dumps(data), now()),
                 )
+        # The starter tactics are added once; after that they're the coaches' to edit or delete.
+        if not conn.execute("SELECT 1 FROM meta WHERE key = 'starter_tactics'").fetchone():
+            formation_ids = {r["name"]: r["id"] for r in conn.execute("SELECT id, name FROM docs WHERE kind = 'formation'")}
+            for name, data in starters.tactics(formation_ids):
+                conn.execute(
+                    "INSERT INTO docs (kind, name, data, updated_at) VALUES ('tactic', ?, ?, ?)",
+                    (name, TacticData.model_validate(data).model_dump_json(), now()),
+                )
+            conn.execute("INSERT INTO meta (key, value) VALUES ('starter_tactics', ?)", (now(),))
 
 
 # --- passwords and sessions --------------------------------------------------
@@ -142,6 +187,7 @@ def user_dict(row: sqlite3.Row) -> dict:
     return {
         "id": row["id"], "name": row["name"], "email": row["email"], "role": row["role"],
         "telegram": row["telegram_id"] is not None,
+        "primary_position": row["primary_position"], "secondary_position": row["secondary_position"],
     }
 
 
@@ -229,7 +275,21 @@ class LineupData(BaseModel):
     notes: str = Field("", max_length=2000)
 
 
-DATA_MODELS = {"formation": FormationData, "tactic": TacticData, "lineup": LineupData}
+class ResourceData(BaseModel):
+    url: str = Field(min_length=8, max_length=500)
+    topic: Topic = "other"
+    note: str = Field("", max_length=500)
+
+    @field_validator("url")
+    @classmethod
+    def is_web_link(cls, v: str) -> str:
+        v = v.strip()
+        if not v.startswith(("https://", "http://")):
+            raise ValueError("must be a web link starting with https://")
+        return v
+
+
+DATA_MODELS = {"formation": FormationData, "tactic": TacticData, "lineup": LineupData, "resource": ResourceData}
 
 
 class DocIn(BaseModel):
@@ -248,6 +308,8 @@ class NewUser(BaseModel):
     email: str = Field(min_length=3, max_length=200)
     password: str = Field(min_length=8, max_length=200)
     role: Role = "player"
+    primary_position: Position | None = None
+    secondary_position: Position | None = None
 
     @field_validator("email")
     @classmethod
@@ -261,6 +323,9 @@ class UserPatch(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=80)
     role: Role | None = None
     password: str | None = Field(None, min_length=8, max_length=200)
+    # sent as null to clear
+    primary_position: Position | None = None
+    secondary_position: Position | None = None
 
 
 # --- app -----------------------------------------------------------------------
@@ -268,7 +333,10 @@ class UserPatch(BaseModel):
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     init_db()
+    task = asyncio.create_task(league_sync_loop()) if LEAGUE_URL else None
     yield
+    if task:
+        task.cancel()
 
 
 app = FastAPI(title="Kategna FC", lifespan=lifespan)
@@ -372,8 +440,10 @@ def create_user(body: NewUser, _: Coach):
     with db() as conn:
         try:
             cur = conn.execute(
-                "INSERT INTO users (name, email, password, role, created_at) VALUES (?, ?, ?, ?, ?)",
-                (body.name, body.email, hash_password(body.password), body.role, now()),
+                "INSERT INTO users (name, email, password, role, created_at, primary_position, secondary_position) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (body.name, body.email, hash_password(body.password), body.role, now(),
+                 body.primary_position, body.secondary_position),
             )
         except sqlite3.IntegrityError:
             raise HTTPException(409, f"{body.email} already has an account")
@@ -391,6 +461,9 @@ def update_user(user_id: int, body: UserPatch, user: Coach):
             conn.execute("UPDATE users SET name = ? WHERE id = ?", (body.name, user_id))
         if body.role is not None:
             conn.execute("UPDATE users SET role = ? WHERE id = ?", (body.role, user_id))
+        for column in ("primary_position", "secondary_position"):
+            if column in body.model_fields_set:
+                conn.execute(f"UPDATE users SET {column} = ? WHERE id = ?", (getattr(body, column), user_id))
         if body.password is not None:
             conn.execute("UPDATE users SET password = ? WHERE id = ?", (hash_password(body.password), user_id))
             # a new password logs them out everywhere else
@@ -420,7 +493,7 @@ def validated(kind: Kind, body: DocIn) -> str:
 
 @app.get("/api/{kind}s")
 def list_docs(kind: Kind, _: User):
-    order = "name DESC" if kind == "lineup" else "name COLLATE NOCASE"
+    order = {"lineup": "name DESC", "resource": "updated_at DESC"}.get(kind, "name COLLATE NOCASE")
     with db() as conn:
         return [doc_dict(r) for r in conn.execute(f"SELECT * FROM docs WHERE kind = ? ORDER BY {order}", (kind,))]
 
@@ -451,6 +524,81 @@ def update_doc(kind: Kind, doc_id: int, body: DocIn, user: Coach):
 def delete_doc(kind: Kind, doc_id: int, _: Coach):
     with db() as conn:
         conn.execute("DELETE FROM docs WHERE id = ? AND kind = ?", (doc_id, kind))
+
+
+# --- league -----------------------------------------------------------------------
+# The last good copy of the league page is kept, so the site still shows the table when
+# PlayFootball is down or changes its page; `error` says why the last check failed.
+
+
+def sync_league() -> None:
+    checked = now()
+    try:
+        data = league.fetch(LEAGUE_URL, TEAM_NAME)
+    except Exception as e:  # network, HTTP or a page we can no longer read
+        with db() as conn:
+            conn.execute(
+                "INSERT INTO league (id, checked_at, error) VALUES (1, ?, ?) "
+                "ON CONFLICT(id) DO UPDATE SET checked_at = excluded.checked_at, error = excluded.error",
+                (checked, f"{type(e).__name__}: {e}"),
+            )
+        return
+    with db() as conn:
+        conn.execute(
+            "INSERT INTO league (id, data, fetched_at, checked_at, error) VALUES (1, ?, ?, ?, NULL) "
+            "ON CONFLICT(id) DO UPDATE SET data = excluded.data, fetched_at = excluded.fetched_at, "
+            "checked_at = excluded.checked_at, error = NULL",
+            (json.dumps(data), checked, checked),
+        )
+
+
+async def league_sync_loop() -> None:
+    while True:
+        await asyncio.to_thread(sync_league)
+        await asyncio.sleep(LEAGUE_SYNC_HOURS * 3600)
+
+
+def league_dict() -> dict:
+    with db() as conn:
+        row = conn.execute("SELECT * FROM league WHERE id = 1").fetchone()
+    info = {"source": LEAGUE_URL or None, "fetched_at": None, "checked_at": None, "error": None, "data": None}
+    if row:
+        info.update(fetched_at=row["fetched_at"], checked_at=row["checked_at"], error=row["error"],
+                    data=json.loads(row["data"]) if row["data"] else None)
+    return info
+
+
+@app.get("/api/league")
+def get_league(_: User):
+    return league_dict()
+
+
+@app.post("/api/league/refresh")
+def refresh_league(_: Coach):
+    if not LEAGUE_URL:
+        raise HTTPException(404, "League sync is off")
+    sync_league()
+    return league_dict()
+
+
+# --- video titles -------------------------------------------------------------------
+# YouTube's oEmbed gives a video's title and channel without an API key. Only YouTube
+# links are looked up, so the server can't be used to fetch arbitrary addresses.
+YOUTUBE_HOSTS = {"www.youtube.com", "youtube.com", "m.youtube.com", "youtu.be"}
+
+
+@app.get("/api/video-info")
+def video_info(url: str, _: Coach):
+    from urllib.parse import quote, urlparse
+
+    if urlparse(url).hostname not in YOUTUBE_HOSTS:
+        raise HTTPException(400, "Only YouTube links can be looked up")
+    try:
+        with urllib.request.urlopen(f"https://www.youtube.com/oembed?format=json&url={quote(url, safe='')}", timeout=15) as res:
+            info = json.load(res)
+    except Exception:
+        raise HTTPException(404, "YouTube didn't recognise that link")
+    return {"title": info.get("title", ""), "channel": info.get("author_name", "")}
 
 
 # --- Telegram ----------------------------------------------------------------------

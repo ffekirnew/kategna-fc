@@ -1,19 +1,26 @@
-import { LogOut, X } from "lucide-react";
+import { BookOpen, Ellipsis, House, LayoutGrid, LogOut, LucideIcon, Route, Shirt, SquarePlay, Users, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import { ApiError, Formation, Lineup, Tactic, User, api } from "./api";
+import { ApiError, Formation, LeagueInfo, Lineup, Resource, Tactic, User, api } from "./api";
 import { Formations } from "./Formations";
 import { Lineups } from "./Lineups";
 import { Login } from "./Login";
+import { Matchday } from "./Matchday";
+import { Resources } from "./Resources";
+import { Rules } from "./Rules";
 import { Squad } from "./Squad";
 import { Tactics } from "./Tactics";
 import { inTelegram, initData, startTelegram } from "./telegram";
 
-type View = "lineup" | "tactics" | "formations" | "squad";
-const VIEWS: { id: View; label: string }[] = [
-  { id: "lineup", label: "Lineup" },
-  { id: "tactics", label: "Tactics" },
-  { id: "formations", label: "Formations" },
-  { id: "squad", label: "Squad" },
+type View = "home" | "lineup" | "tactics" | "resources" | "squad" | "formations" | "rules";
+// The first four are used every week and sit in the phone's tab bar; the rest are under More.
+const VIEWS: { id: View; label: string; icon: LucideIcon; main: boolean }[] = [
+  { id: "home", label: "Matchday", icon: House, main: true },
+  { id: "lineup", label: "Lineup", icon: Shirt, main: true },
+  { id: "tactics", label: "Tactics", icon: Route, main: true },
+  { id: "resources", label: "Resources", icon: SquarePlay, main: true },
+  { id: "squad", label: "Squad", icon: Users, main: false },
+  { id: "formations", label: "Formations", icon: LayoutGrid, main: false },
+  { id: "rules", label: "Rules", icon: BookOpen, main: false },
 ];
 
 export function App() {
@@ -50,34 +57,51 @@ export function App() {
 }
 
 function Club({ me, onLogout }: { me: User; onLogout: () => void }) {
-  const [view, setView] = useState<View>("lineup");
+  const [view, setView] = useState<View>("home");
+  const [league, setLeague] = useState<LeagueInfo | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [formations, setFormations] = useState<Formation[]>([]);
   const [tactics, setTactics] = useState<Tactic[]>([]);
   const [lineups, setLineups] = useState<Lineup[]>([]);
+  const [resources, setResources] = useState<Resource[]>([]);
+  const [more, setMore] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [tacticId, setTacticId] = useState<number | "new" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const isCoach = me.role === "coach";
+  const current = VIEWS.find((v) => v.id === view)!;
+  const go = (v: View) => {
+    setView(v);
+    setMore(false);
+    if (v === "tactics") setTacticId(null);
+    window.scrollTo({ top: 0 });
+  };
 
   const onError = (e: unknown) => setError(e instanceof Error ? e.message : String(e));
   const load = () =>
-    Promise.all([api.users(), api.list<Formation["data"]>("formation"), api.list<Tactic["data"]>("tactic"), api.list<Lineup["data"]>("lineup")])
-      .then(([u, f, t, l]) => { setUsers(u); setFormations(f); setTactics(t); setLineups(l); setLoaded(true); })
+    Promise.all([
+      api.users(), api.list<Formation["data"]>("formation"), api.list<Tactic["data"]>("tactic"),
+      api.list<Lineup["data"]>("lineup"), api.list<Resource["data"]>("resource"),
+    ])
+      .then(([u, f, t, l, r]) => { setUsers(u); setFormations(f); setTactics(t); setLineups(l); setResources(r); setLoaded(true); })
       .catch(onError);
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    // the league loads on its own, so a slow PlayFootball sync never holds up the app
+    api.league().then(setLeague).catch(() => {});
+  }, []);
 
   return (
     <div className="app">
       <header className="top">
         <div className="brand">
           <img className="crest" src="/crest.svg" alt="" />
-          <h1>Kategna FC</h1>
+          <h1><span className="club">Kategna FC</span><span className="page-name">{current.label}</span></h1>
         </div>
         <nav className="tabs" aria-label="Views">
           {VIEWS.map((v) => (
-            <button key={v.id} className={view === v.id ? "active" : ""} onClick={() => { setView(v.id); if (v.id === "tactics") setTacticId(null); }}>
+            <button key={v.id} className={`${view === v.id ? "active" : ""} ${v.main ? "" : "secondary"}`} onClick={() => go(v.id)}>
               {v.label}
             </button>
           ))}
@@ -88,10 +112,17 @@ function Club({ me, onLogout }: { me: User; onLogout: () => void }) {
         </div>
       </header>
 
-      <main>
-        {!loaded ? null : view === "lineup" ? (
+      <main key={view} className={view === "home" ? "full" : ""}>
+        {!loaded ? null : view === "home" ? (
+          <Matchday league={league} lineups={lineups} formations={formations} users={users} isCoach={isCoach}
+            onOpenLineup={() => go("lineup")} onLeague={setLeague} onError={onError} />
+        ) : view === "rules" ? (
+          <Rules />
+        ) : view === "resources" ? (
+          <Resources resources={resources} isCoach={isCoach} onChanged={load} onError={onError} />
+        ) : view === "lineup" ? (
           <Lineups lineups={lineups} formations={formations} tactics={tactics} users={users} isCoach={isCoach}
-            onOpenTactic={(id) => { setTacticId(id); setView("tactics"); }} onChanged={load} onError={onError} />
+            onOpenTactic={(id) => { go("tactics"); setTacticId(id); }} onChanged={load} onError={onError} />
         ) : view === "tactics" ? (
           <Tactics tactics={tactics} formations={formations} isCoach={isCoach} openId={tacticId} onOpen={setTacticId}
             onChanged={load} onError={onError} />
@@ -101,6 +132,34 @@ function Club({ me, onLogout }: { me: User; onLogout: () => void }) {
           <Squad users={users} me={me} onChanged={load} onError={onError} />
         )}
       </main>
+
+      <nav className="tabbar" aria-label="Views">
+        {VIEWS.filter((v) => v.main).map((v) => (
+          <button key={v.id} className={view === v.id ? "active" : ""} onClick={() => go(v.id)} aria-current={view === v.id ? "page" : undefined}>
+            <v.icon size={22} strokeWidth={view === v.id ? 2.4 : 1.9} /><span>{v.label}</span>
+          </button>
+        ))}
+        <button className={!current.main || more ? "active" : ""} onClick={() => setMore(true)}>
+          <Ellipsis size={22} strokeWidth={!current.main ? 2.4 : 1.9} /><span>More</span>
+        </button>
+      </nav>
+
+      {more && (
+        <div className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && setMore(false)}>
+          <div className="sheet more-sheet" role="dialog" aria-label="More">
+            <div className="more-me">
+              <span className="avatar">{me.name.slice(0, 1).toUpperCase()}</span>
+              <span className="who"><strong>{me.name}</strong><span className="muted">{isCoach ? "Coach" : "Player"} · {me.email}</span></span>
+            </div>
+            {VIEWS.filter((v) => !v.main).map((v) => (
+              <button key={v.id} className={`more-item ${view === v.id ? "active" : ""}`} onClick={() => go(v.id)}>
+                <v.icon size={20} /><span>{v.label}</span>
+              </button>
+            ))}
+            <button className="more-item danger" onClick={onLogout}><LogOut size={20} /><span>Log out</span></button>
+          </div>
+        </div>
+      )}
 
       {error && (
         <div className="toast" role="alert">

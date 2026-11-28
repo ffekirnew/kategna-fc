@@ -1,6 +1,25 @@
 import { CalendarPlus, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Formation, Lineup, LineupData, Tactic, User, api, longDate, nextThursday } from "./api";
+import { Formation, Lineup, LineupData, Position, Tactic, User, api, longDate, nextThursday, positionShort } from "./api";
+
+// Which position a formation slot calls for, from its label (GK, LB, CM, RF, ...).
+function slotPosition(label: string): Position {
+  const l = label.toUpperCase();
+  if (l === "GK") return "keeper";
+  if (/B$/.test(l)) return "defender";
+  if (/^(LM|RM|LW|RW|W)$/.test(l)) return "winger";
+  if (/M$/.test(l)) return "midfielder";
+  return "striker";
+}
+
+// People who play the slot's position first, then those who play it as a second choice.
+function forSlot(users: User[], label: string): User[] {
+  const want = slotPosition(label);
+  const rank = (u: User) => (u.primary_position === want ? 0 : u.secondary_position === want ? 1 : 2);
+  return [...users].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+}
+
+const withPosition = (u: User) => (u.primary_position ? `${u.name} · ${positionShort(u.primary_position)}` : u.name);
 import { Pitch } from "./Pitch";
 import { ConfirmButton, Empty } from "./ui";
 
@@ -150,7 +169,7 @@ function LineupView({ lineup, formations, tactics, users, isCoach, onOpenTactic,
                   <select value={data.starters[i] ?? ""} onFocus={() => setSelected(i)}
                     onChange={(e) => assign(i, e.target.value ? Number(e.target.value) : null)}>
                     <option value="">Nobody yet</option>
-                    {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                    {forSlot(users, s.label).map((u) => <option key={u.id} value={u.id}>{withPosition(u)}</option>)}
                   </select>
                 ) : (
                   <span className={byId(data.starters[i]) ? "" : "muted"}>{byId(data.starters[i])?.name ?? "—"}</span>
@@ -174,7 +193,7 @@ function LineupView({ lineup, formations, tactics, users, isCoach, onOpenTactic,
                 {unpicked.map((u) => (
                   <button key={u.id} className={`chip ${selected !== null ? "assignable" : ""}`}
                     onClick={() => (selected !== null && data.starters[selected] === null ? assign(selected, u.id) : toggleBench(u.id))}>
-                    {u.name}
+                    {withPosition(u)}
                   </button>
                 ))}
               </div>

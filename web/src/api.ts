@@ -1,5 +1,19 @@
 export type Role = "coach" | "player";
-export interface User { id: number; name: string; email: string; role: Role; telegram: boolean }
+export type Position = "keeper" | "defender" | "midfielder" | "winger" | "striker";
+export const POSITIONS: { id: Position; label: string; short: string }[] = [
+  { id: "keeper", label: "Keeper", short: "GK" },
+  { id: "defender", label: "Defender", short: "DEF" },
+  { id: "midfielder", label: "Midfielder", short: "MID" },
+  { id: "winger", label: "Winger", short: "WNG" },
+  { id: "striker", label: "Striker", short: "ST" },
+];
+export const positionLabel = (p: Position | null) => POSITIONS.find((x) => x.id === p)?.label ?? "";
+export const positionShort = (p: Position | null) => POSITIONS.find((x) => x.id === p)?.short ?? "";
+
+export interface User {
+  id: number; name: string; email: string; role: Role; telegram: boolean;
+  primary_position: Position | null; secondary_position: Position | null;
+}
 
 // Pitch coordinates are percentages: x left to right, y from their goal (0) to ours (100).
 export interface Point { x: number; y: number }
@@ -25,11 +39,38 @@ export interface LineupData {
   notes: string;
 }
 
+// The league, synced from PlayFootball by the server. Kick-off times are ISO with the UK offset.
+export interface LeagueRow {
+  position: number; team: string; played: number; won: number; drawn: number; lost: number;
+  goals_for: number; goals_against: number; goal_difference: number; points: number;
+}
+export interface LeagueMatch { kickoff: string; home: string; away: string; home_goals: number | null; away_goals: number | null }
+export interface LeagueInfo {
+  source: string | null;
+  fetched_at: string | null;
+  checked_at: string | null;
+  error: string | null;
+  data: { name: string; team: string; table: LeagueRow[]; results: LeagueMatch[]; fixtures: LeagueMatch[] } | null;
+}
+
+export type Topic = "pressing" | "defending" | "attacking" | "set-pieces" | "keeping" | "fitness" | "other";
+export const TOPICS: { id: Topic; label: string }[] = [
+  { id: "pressing", label: "Pressing" },
+  { id: "defending", label: "Defending" },
+  { id: "attacking", label: "Attacking" },
+  { id: "set-pieces", label: "Set pieces" },
+  { id: "keeping", label: "Goalkeeping" },
+  { id: "fitness", label: "Fitness" },
+  { id: "other", label: "Other" },
+];
+export interface ResourceData { url: string; topic: Topic; note: string }
+
 export interface Doc<T> { id: number; name: string; data: T; updated_at: string }
 export type Formation = Doc<FormationData>;
 export type Tactic = Doc<TacticData>;
 export type Lineup = Doc<LineupData>;
-export type Kind = "formation" | "tactic" | "lineup";
+export type Resource = Doc<ResourceData>;
+export type Kind = "formation" | "tactic" | "lineup" | "resource";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -58,12 +99,17 @@ export const api = {
   logout: () => request<void>("POST", "/logout"),
   me: () => request<User>("GET", "/me"),
   users: () => request<User[]>("GET", "/users"),
-  createUser: (b: { name: string; email: string; password: string; role: Role }) => request<User>("POST", "/users", b),
-  updateUser: (id: number, b: { name?: string; role?: Role; password?: string }) => request<User>("PATCH", `/users/${id}`, b),
+  createUser: (b: { name: string; email: string; password: string; role: Role; primary_position: Position | null; secondary_position: Position | null }) =>
+    request<User>("POST", "/users", b),
+  updateUser: (id: number, b: { name?: string; role?: Role; password?: string; primary_position?: Position | null; secondary_position?: Position | null }) =>
+    request<User>("PATCH", `/users/${id}`, b),
+  videoInfo: (url: string) => request<{ title: string; channel: string }>("GET", `/video-info?url=${encodeURIComponent(url)}`),
   deleteUser: (id: number) => request<void>("DELETE", `/users/${id}`),
   telegramLogin: (init_data: string) => request<User>("POST", "/telegram/login", { init_data }),
   telegramLink: (init_data: string) => request<User>("POST", "/telegram/link", { init_data }),
   telegramUnlink: (id: number) => request<User>("DELETE", `/users/${id}/telegram`),
+  league: () => request<LeagueInfo>("GET", "/league"),
+  refreshLeague: () => request<LeagueInfo>("POST", "/league/refresh"),
   list: <T>(kind: Kind) => request<Doc<T>[]>("GET", `/${kind}s`),
   create: <T>(kind: Kind, name: string, data: T) => request<Doc<T>>("POST", `/${kind}s`, { name, data }),
   update: <T>(kind: Kind, id: number, name: string, data: T) => request<Doc<T>>("PUT", `/${kind}s/${id}`, { name, data }),

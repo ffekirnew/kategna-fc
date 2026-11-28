@@ -1,14 +1,4 @@
-import pytest
-from fastapi.testclient import TestClient
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch):
-    from kategna import server
-
-    monkeypatch.setattr(server, "DB_PATH", str(tmp_path / "test.db"))
-    with TestClient(server.app) as c:
-        yield c
+# The `client` fixture is in conftest.py.
 
 
 def setup_coach(client):
@@ -148,3 +138,68 @@ def test_webhook_needs_telegrams_secret(client, monkeypatch):
 
     monkeypatch.setattr(server, "BOT_TOKEN", "123:test-token")
     assert client.post("/api/telegram/webhook", json={}).status_code == 403
+
+
+def test_starter_tactics_are_added_once(client):
+    setup_coach(client)
+    names = sorted(t["name"] for t in client.get("/api/tactics").json())
+    assert names == ["Build from the back", "High press", "Kick-off routine", "Mid block and counter", "Protect a lead"]
+    tactic = client.get("/api/tactics").json()[0]
+    assert client.delete(f"/api/tactics/{tactic['id']}").status_code == 204
+    from kategna import server
+
+    server.init_db()  # a restart must not bring it back
+    assert len(client.get("/api/tactics").json()) == 4
+
+
+def test_positions_on_accounts(client):
+    setup_coach(client)
+    r = client.post("/api/users", json={
+        "name": "Abel", "email": "abel@example.com", "password": "password2",
+        "primary_position": "striker", "secondary_position": "winger",
+    })
+    assert r.status_code == 201
+    abel = r.json()
+    assert (abel["primary_position"], abel["secondary_position"]) == ("striker", "winger")
+    # null clears one; leaving a field out keeps it
+    r = client.patch(f"/api/users/{abel['id']}", json={"secondary_position": None})
+    assert (r.json()["primary_position"], r.json()["secondary_position"]) == ("striker", None)
+    assert client.post("/api/users", json={
+        "name": "X", "email": "x@example.com", "password": "password3", "primary_position": "libero",
+    }).status_code == 422
+
+
+def test_resources(client):
+    setup_coach(client)
+    video = {"url": "https://www.youtube.com/watch?v=abcdefghijk", "topic": "pressing", "note": "Watch from 2:10"}
+    r = client.post("/api/resources", json={"name": "Pressing triggers", "data": video})
+    assert r.status_code == 201
+    assert client.get("/api/resources").json()[0]["data"]["topic"] == "pressing"
+    bad = {**video, "url": "javascript:alert(1)"}
+    assert client.post("/api/resources", json={"name": "x", "data": bad}).status_code == 422
+    assert client.get("/api/video-info", params={"url": "http://127.0.0.1:8000/"}).status_code == 400
+
+
+def test_old_databases_accept_resources(tmp_path, monkeypatch):
+    """A database made before resources had a CHECK on docs.kind; init must remove it."""
+    import sqlite3
+    from fastapi.testclient import TestClient
+    from kategna import server
+
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+        CREATE TABLE docs (id INTEGER PRIMARY KEY,
+          kind TEXT NOT NULL CHECK (kind IN ('formation', 'tactic', 'lineup')),
+          name TEXT NOT NULL, data TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by INTEGER);
+        INSERT INTO docs (kind, name, data, updated_at) VALUES ('lineup', '2026-11-26', '{}', 'x');
+    """)
+    conn.commit()
+    conn.close()
+    monkeypatch.setattr(server, "DB_PATH", str(path))
+    monkeypatch.setattr(server, "LEAGUE_URL", "")
+    with TestClient(server.app) as c:
+        setup_coach(c)
+        video = {"url": "https://youtu.be/abcdefghijk", "topic": "defending"}
+        assert c.post("/api/resources", json={"name": "Jockeying", "data": video}).status_code == 201
+        assert [l["name"] for l in c.get("/api/lineups").json()] == ["2026-11-26"]
