@@ -71,7 +71,9 @@ textarea { resize: vertical; }
 .btn.destructive { background: var(--danger); border-color: var(--danger); color: #fff; }
 .btn.icon { padding: 7px; }
 .btn.wide { width: 100%; padding: 10px; }
-.btn.back { padding: 4px 6px 4px 2px; margin: 0 0 4px -4px; }
+/* back links sit at the top left, above the title, at their own width */
+.btn.back { align-self: flex-start; padding: 6px 10px 6px 4px; margin: 0 0 6px -6px; color: var(--accent); font-weight: 600; }
+.btn.back:hover { background: var(--accent-soft); color: var(--accent); }
 
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .row.end { justify-content: flex-end; }
