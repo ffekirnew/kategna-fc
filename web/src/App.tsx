@@ -4,7 +4,7 @@ import { ApiError, Formation, LeagueInfo, Lineup, Resource, Tactic, User, api } 
 import { Formations } from "./Formations";
 import { Login } from "./Login";
 import { Home } from "./Home";
-import { Season } from "./Season";
+import { Matchday, Season } from "./Season";
 import { PinSheet } from "./PinSheet";
 import { Resources } from "./Resources";
 import { Rules } from "./Rules";
@@ -12,13 +12,14 @@ import { Squad } from "./Squad";
 import { Tactics } from "./Tactics";
 import { inTelegram, initData, startTelegram } from "./telegram";
 
-type View = "home" | "season" | "tactics" | "resources" | "squad" | "formations" | "rules";
+type View = "home" | "matchday" | "season" | "tactics" | "resources" | "squad" | "formations" | "rules";
 // The first four are used every week and sit in the phone's tab bar; the rest are under More.
 const VIEWS: { id: View; label: string; icon: LucideIcon; main: boolean }[] = [
   { id: "home", label: "Home", icon: House, main: true },
+  { id: "matchday", label: "Matchday", icon: Shirt, main: true },
   { id: "season", label: "Season", icon: CalendarDays, main: true },
-  { id: "tactics", label: "Tactics", icon: Route, main: true },
   { id: "squad", label: "Squad", icon: Users, main: true },
+  { id: "tactics", label: "Tactics", icon: Route, main: false },
   { id: "resources", label: "Resources", icon: SquarePlay, main: false },
   { id: "formations", label: "Formations", icon: LayoutGrid, main: false },
   { id: "rules", label: "Rules", icon: BookOpen, main: false },
@@ -126,11 +127,14 @@ function Club({ me, onMe, onLogout }: { me: User; onMe: (u: User) => void; onLog
               </button>
             )}
             league={league} lineups={lineups} formations={formations} users={users} isCoach={isCoach}
-            onOpenLineup={(date) => { go("season"); setGameDate(date); }} onLeague={setLeague} onError={onError} />
+            onOpenLineup={() => go("matchday")} onLeague={setLeague} onError={onError} />
         ) : view === "rules" ? (
           <Rules />
         ) : view === "resources" ? (
           <Resources resources={resources} isCoach={isCoach} onChanged={load} onError={onError} />
+        ) : view === "matchday" ? (
+          <Matchday league={league} lineups={lineups} formations={formations} tactics={tactics} users={users} isCoach={isCoach}
+            onOpenTactic={(id) => { go("tactics"); setTacticId(id); }} onChanged={load} onError={onError} />
         ) : view === "season" ? (
           <Season league={league} lineups={lineups} formations={formations} tactics={tactics} users={users} isCoach={isCoach}
             openDate={gameDate} onOpenDate={(d) => { setGameDate(d); window.scrollTo({ top: 0 }); }}

@@ -161,6 +161,31 @@ export function Season({ league, lineups, formations, tactics, users, isCoach, o
   );
 }
 
+// The Matchday tab: straight into the next game's planner.
+export function Matchday({ league, lineups, formations, tactics, users, isCoach, onOpenTactic, onChanged, onError }: {
+  league: LeagueInfo | null;
+  lineups: Lineup[];
+  formations: Formation[];
+  tactics: Tactic[];
+  users: User[];
+  isCoach: boolean;
+  onOpenTactic: (id: number) => void;
+  onChanged: () => void;
+  onError: (e: unknown) => void;
+}) {
+  const next = seasonGames(league, lineups).find((g) => !g.played);
+  if (!next) {
+    return (
+      <div className="page">
+        <PageHead title="Matchday" />
+        <Empty>{league?.data ? "No more games this season." : "The fixtures haven't loaded yet."}</Empty>
+      </div>
+    );
+  }
+  return <GamePage game={next} formations={formations} tactics={tactics} users={users} league={league} isCoach={isCoach}
+    onOpenTactic={onOpenTactic} onChanged={onChanged} onError={onError} />;
+}
+
 // One game: the planner if it's still to come, the result and who scored if it's been played.
 function GamePage({ game, formations, tactics, users, league, isCoach, onBack, onOpenTactic, onChanged, onError }: {
   game: SeasonGame;
@@ -169,7 +194,8 @@ function GamePage({ game, formations, tactics, users, league, isCoach, onBack, o
   users: User[];
   league: LeagueInfo | null;
   isCoach: boolean;
-  onBack: () => void;
+  // without it the page is the Matchday tab: titled "Matchday", with no back link
+  onBack?: () => void;
   onOpenTactic: (id: number) => void;
   onChanged: () => void;
   onError: (e: unknown) => void;
@@ -184,7 +210,9 @@ function GamePage({ game, formations, tactics, users, league, isCoach, onBack, o
   if (!game.played) {
     return (
       <div className="page matchday-page">
-        <PageHead back={{ label: "Season", onClick: onBack }} title={title} />
+        {onBack
+          ? <PageHead back={{ label: "Season", onClick: onBack }} title={title} />
+          : <PageHead title="Matchday" subtitle={`The next game: ${title}${game.kickoff ? `, ${UK_DAY.format(new Date(game.kickoff))}` : ""}.`} />}
         {game.lineup ? (
           <Game key={game.lineup.id} lineup={game.lineup} formations={formations} tactics={tactics} users={users} league={league}
             isCoach={isCoach} onOpenTactic={onOpenTactic} onChanged={onChanged} onError={onError} />
@@ -205,7 +233,7 @@ function GamePage({ game, formations, tactics, users, league, isCoach, onBack, o
 
 function PlayedGame({ game, title, formations, tactics, users, isCoach, onBack, onCreate, onOpenTactic, onChanged, onError }: {
   game: SeasonGame; title: string; formations: Formation[]; tactics: Tactic[]; users: User[]; isCoach: boolean;
-  onBack: () => void; onCreate: () => void; onOpenTactic: (id: number) => void; onChanged: () => void; onError: (e: unknown) => void;
+  onBack?: () => void; onCreate: () => void; onOpenTactic: (id: number) => void; onChanged: () => void; onError: (e: unknown) => void;
 }) {
   const lineup = game.lineup;
   const [goals, setGoals] = useState<Record<string, number>>(lineup?.data.goals ?? {});
@@ -237,7 +265,7 @@ function PlayedGame({ game, title, formations, tactics, users, isCoach, onBack, 
 
   return (
     <div className="page matchday-page">
-      <PageHead back={{ label: "Season", onClick: onBack }} title={title}
+      <PageHead back={onBack && { label: "Season", onClick: onBack }} title={title}
         action={isCoach && lineup && <button className="btn primary" disabled={!dirty} onClick={save}>{dirty ? "Save" : "Saved"}</button>} />
       <div className="game">
         <section className="game-banner">
