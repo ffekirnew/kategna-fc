@@ -59,7 +59,7 @@ function Club({ me, onLogout }: { me: User; onLogout: () => void }) {
     <div className="app">
       <header className="top">
         <div className="brand">
-          <span className="crest">K</span>
+          <img className="crest" src="/crest.svg" alt="" />
           <h1>Kategna FC</h1>
         </div>
         <nav className="tabs" aria-label="Views">

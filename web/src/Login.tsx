@@ -25,7 +25,7 @@ export function Login({ setup, onDone }: { setup: boolean; onDone: (u: User) => 
   return (
     <div className="login">
       <form className="login-card" onSubmit={submit}>
-        <div className="crest big">K</div>
+        <img className="crest big" src="/crest.svg" alt="Kategna FC crest" />
         <h1>Kategna FC</h1>
         <p className="muted">{setup ? "Create the first coach account." : "Log in to see this week's lineup and tactics."}</p>
         {setup && (
