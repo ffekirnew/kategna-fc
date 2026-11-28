@@ -23,7 +23,7 @@ from typing import Annotated, Literal
 
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ValidationError, field_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 from kategna import league, starters
 
@@ -268,13 +268,23 @@ class TacticData(BaseModel):
 
 class LineupData(BaseModel):
     formation_id: int
-    tactic_id: int | None = None
+    # the game's tactics in order, shown as Tactic A, B, C...
+    tactic_ids: list[int] = Field(default_factory=list, max_length=8)
+    # the single tactic lineups had before tactic_ids; read as Tactic A, then dropped
+    tactic_id: int | None = Field(None, exclude=True)
     # one user id (or nobody) per slot of the formation, in the formation's order
     starters: list[int | None] = Field(min_length=SLOTS, max_length=SLOTS)
     bench: list[int] = Field(default_factory=list, max_length=20)
     notes: str = Field("", max_length=2000)
     # who can play, set by a coach: user id (as a string, since it's a JSON key) to in/maybe/out
     availability: dict[str, Literal["in", "maybe", "out"]] = Field(default_factory=dict, max_length=60)
+
+    @model_validator(mode="after")
+    def one_tactic_becomes_a_list(self):
+        if not self.tactic_ids and self.tactic_id is not None:
+            self.tactic_ids = [self.tactic_id]
+        self.tactic_ids = list(dict.fromkeys(self.tactic_ids))  # no tactic twice
+        return self
 
 
 class ResourceData(BaseModel):
@@ -482,7 +492,13 @@ def delete_user(user_id: int, user: Coach):
 
 
 def doc_dict(row: sqlite3.Row) -> dict:
-    return {"id": row["id"], "name": row["name"], "data": json.loads(row["data"]), "updated_at": row["updated_at"]}
+    data = json.loads(row["data"])
+    if row["kind"] == "lineup":
+        try:
+            data = LineupData.model_validate(data).model_dump()
+        except ValidationError:
+            pass  # leave a document we can't read as it is, rather than fail the whole list
+    return {"id": row["id"], "name": row["name"], "data": data, "updated_at": row["updated_at"]}
 
 
 def validated(kind: Kind, body: DocIn) -> str:

@@ -33,7 +33,8 @@ export interface TacticData {
 }
 export interface LineupData {
   formation_id: number;
-  tactic_id: number | null;
+  // the game's tactics in order: Tactic A, B, C...
+  tactic_ids: number[];
   starters: (number | null)[];
   bench: number[];
   notes: string;

@@ -1,4 +1,4 @@
-import { CalendarPlus, Check, ChevronRight, HelpCircle, X } from "lucide-react";
+import { ArrowDown, ArrowUp, CalendarPlus, Check, ChevronRight, HelpCircle, Plus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Formation, LeagueInfo, Lineup, LineupData, Position, Tactic, User, api, longDate, nextThursday, positionShort,
@@ -49,7 +49,7 @@ export function Matchday({ lineups, formations, tactics, users, league, isCoach,
 
   const create = (date: string) => {
     const f = formations.find((x) => x.name === "2-2-1") ?? formations[0];
-    const data: LineupData = { formation_id: f.id, tactic_id: null, starters: Array(6).fill(null), bench: [], notes: "", availability: {} };
+    const data: LineupData = { formation_id: f.id, tactic_ids: [], starters: Array(6).fill(null), bench: [], notes: "", availability: {} };
     api.create("lineup", date, data).then((l) => { onChanged(); setOpenId(l.id); }).catch(onError);
   };
 
@@ -101,7 +101,8 @@ function Game({ lineup, formations, tactics, users, league, isCoach, onOpenTacti
   const [dirty, setDirty] = useState(false);
 
   const formation = formations.find((f) => f.id === data.formation_id) ?? formations[0];
-  const tactic = tactics.find((t) => t.id === data.tactic_id);
+  // the game's tactics in order; one deleted since is skipped
+  const plan = data.tactic_ids.map((id) => tactics.find((t) => t.id === id)).filter((t): t is Tactic => !!t);
   const byId = (id: number | null) => users.find((u) => u.id === id);
   const avail = (u: User): Availability | undefined => data.availability[String(u.id)];
   const change = (next: LineupData) => { setData(next); setDirty(true); };
@@ -156,7 +157,6 @@ function Game({ lineup, formations, tactics, users, league, isCoach, onOpenTacti
     return { ...s, keeper: i === 0, name: firstName(u) ?? (isCoach ? "Tap to pick" : "—"), empty: !u };
   });
   const benchCandidates = users.filter((u) => !data.starters.includes(u.id) && !data.bench.includes(u.id) && avail(u) !== "out");
-  const tacticFrame = tactic?.data.attack.frames[0];
 
   return (
     <div className="game">
@@ -260,26 +260,49 @@ function Game({ lineup, formations, tactics, users, league, isCoach, onOpenTacti
       </section>
 
       <section className="game-card">
-        <header><h3><span className="step">3</span>Tactic</h3></header>
-        {isCoach && (
-          <select value={data.tactic_id ?? ""} onChange={(e) => change({ ...data, tactic_id: e.target.value ? Number(e.target.value) : null })} aria-label="Tactic">
-            <option value="">No tactic</option>
-            {tactics.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-        )}
-        {tactic && tacticFrame ? (
-          <button className="tactic-preview" onClick={() => onOpenTactic(tactic.id)}>
-            <div className="tp-pitch">
-              <Pitch small tokens={tacticFrame.positions.map((p, i) => ({ ...p, label: tactic.data.labels[i], keeper: i === 0 }))} arrows={tacticFrame.arrows} />
-            </div>
-            <div className="tp-text">
-              <strong>{tactic.name}</strong>
-              <span className="muted">{tactic.data.description}</span>
-              <span className="tp-open">Open the tactic<ChevronRight size={15} /></span>
-            </div>
-          </button>
-        ) : (
-          !isCoach && <p className="muted">No tactic picked for this game.</p>
+        <header>
+          <h3><span className="step">3</span>Tactics</h3>
+          {plan.length > 1 && <span className="muted">Start with A; switch when the game asks for it.</span>}
+        </header>
+        {plan.length === 0 && !isCoach && <p className="muted">No tactics picked for this game.</p>}
+        <ol className="plan">
+          {plan.map((t, i) => {
+            const frame = t.data.attack.frames[0];
+            const ids = plan.map((p) => p.id);
+            const move = (to: number) => { const next = [...ids]; next.splice(i, 1); next.splice(to, 0, t.id); change({ ...data, tactic_ids: next }); };
+            return (
+              <li key={t.id} className="plan-item">
+                <span className="plan-letter" aria-label={`Tactic ${String.fromCharCode(65 + i)}`}>{String.fromCharCode(65 + i)}</span>
+                <button className="tactic-preview" onClick={() => onOpenTactic(t.id)}>
+                  <div className="tp-pitch">
+                    <Pitch small tokens={frame.positions.map((p, k) => ({ ...p, label: t.data.labels[k], keeper: k === 0 }))} arrows={frame.arrows} />
+                  </div>
+                  <div className="tp-text">
+                    <strong>{t.name}</strong>
+                    <span className="muted">{t.data.description}</span>
+                    <span className="tp-open">Open<ChevronRight size={15} /></span>
+                  </div>
+                </button>
+                {isCoach && (
+                  <span className="plan-tools">
+                    <button className="btn icon ghost" disabled={i === 0} onClick={() => move(i - 1)} aria-label="Move up"><ArrowUp size={16} /></button>
+                    <button className="btn icon ghost" disabled={i === plan.length - 1} onClick={() => move(i + 1)} aria-label="Move down"><ArrowDown size={16} /></button>
+                    <button className="btn icon ghost" onClick={() => change({ ...data, tactic_ids: ids.filter((x) => x !== t.id) })} aria-label={`Remove ${t.name}`}><X size={16} /></button>
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+        {isCoach && plan.length < 8 && tactics.some((t) => !data.tactic_ids.includes(t.id)) && (
+          <label className="add-tactic">
+            <Plus size={16} />
+            <select value="" onChange={(e) => e.target.value && change({ ...data, tactic_ids: [...plan.map((p) => p.id), Number(e.target.value)] })}
+              aria-label={`Add Tactic ${String.fromCharCode(65 + plan.length)}`}>
+              <option value="">Add Tactic {String.fromCharCode(65 + plan.length)}…</option>
+              {tactics.filter((t) => !data.tactic_ids.includes(t.id)).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+          </label>
         )}
       </section>
 

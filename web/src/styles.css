@@ -517,17 +517,43 @@ a.more-item { text-decoration: none; }
 }
 .save-bar .btn { border-radius: 999px; padding: 8px 18px; }
 
+
+/* --- the game's tactics, lettered ------------------------------------------------------- */
+
+.plan { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.plan:empty { display: none; }
+.plan-item { display: flex; align-items: center; gap: 10px; }
+.plan-item .tactic-preview { flex: 1; min-width: 0; }
+.plan-letter {
+  flex: none; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px;
+  background: var(--accent); color: var(--on-accent); font: 800 20px/1 "Familjen Grotesk", sans-serif;
+}
+.plan-item:not(:first-child) .plan-letter { background: var(--accent-soft); color: var(--accent); }
+.plan-tools { display: flex; flex-direction: column; flex: none; }
+.plan-tools .btn.icon { padding: 4px; min-height: 30px; }
+.add-tactic {
+  display: flex; align-items: center; gap: 8px; border: 1px dashed var(--border); border-radius: 14px; padding: 4px 4px 4px 14px; color: var(--accent);
+}
+.add-tactic select { flex: 1; border: 0; background: none; font-weight: 700; color: var(--accent); padding: 10px 6px; }
+
+/* --- breathing room ------------------------------------------------------------------------ */
+
+.page-head { margin: 28px 0 26px; }
+.page-head > div { display: flex; flex-direction: column; gap: 6px; }
+.page-head p { margin: 0; }
+.game, .md-grid { gap: 18px; }
+.game-card { padding: 18px; gap: 14px; }
+
 @media (max-width: 760px) {
   /* phones: a compact header with the page name, and the tab bar along the bottom */
   /* no header on phones: the tab bar shows where you are, and More holds the account */
   header.top { display: none; }
-  .app { padding-top: max(12px, env(safe-area-inset-top)); }
+  .app { padding: calc(env(safe-area-inset-top) + 28px) 18px calc(112px + env(safe-area-inset-bottom)); }
   header.top .tabs, header.top .me { display: none; }
   .brand h1 { display: block; }
   .brand h1 .club { display: none; }
   .brand h1 .page-name { display: inline; font: 700 20px/1.2 "Familjen Grotesk", sans-serif; }
   .crest { width: 34px; height: 34px; }
-  .app { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
   /* a floating, rounded bar, clear of the screen edges and the home indicator */
   .tabbar {
     display: flex; position: fixed; z-index: 30;
@@ -546,7 +572,8 @@ a.more-item { text-decoration: none; }
   .tabbar button:active { transform: scale(0.94); }
   .sheet-backdrop { align-items: flex-end; padding: 0; }
   .sheet { max-width: none; border-radius: 20px 20px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); max-height: 92dvh; }
-  .page-head { margin: 4px 0 14px; }
+  .page-head { margin: 4px 0 24px; gap: 16px; }
+  .plan-tools { flex-direction: column; }
   .page-head h2 { font-size: 36px; }
   .save-bar { bottom: calc(92px + env(safe-area-inset-bottom)); }
   .game-banner strong { font-size: 22px; }
@@ -554,8 +581,12 @@ a.more-item { text-decoration: none; }
   .btn { min-height: 40px; }
   .videos { grid-template-columns: 1fr; }
   .member-panel { padding-left: 12px; }
-  main.full { margin-top: -8px; }
-  .md-grid { grid-template-columns: 1fr; padding: 0 12px; }
+  /* Home opens on its full-bleed hero, which brings its own top padding */
+  main.full { margin: calc(-1 * (env(safe-area-inset-top) + 28px)) -18px 0; }
+  .hero { padding-top: calc(env(safe-area-inset-top) + 40px); }
+  .md-grid { padding: 0 18px; }
+  .sync-note { padding: 0 18px; }
+  .md-grid { grid-template-columns: 1fr; }
   .hero-inner { flex-direction: column; align-items: flex-start; gap: 18px; }
   .hero-crest { width: 104px; }
   .cd-cell { min-width: 0; flex: 1; }
@@ -567,8 +598,6 @@ a.more-item { text-decoration: none; }
   .facts-list { grid-template-columns: 1fr; }
   .tabs { overflow-x: auto; scrollbar-width: none; }
   .tabs button { flex: none; padding: 7px 12px; }
-  main.full { margin: 0 -12px; }
-  .app { padding: 0 12px 24px; }
   header.top { gap: 10px; padding: 10px 0; }
   .brand h1 { display: none; }
   .tabs { order: 3; width: 100%; }

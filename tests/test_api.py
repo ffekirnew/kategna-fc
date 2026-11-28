@@ -213,3 +213,23 @@ def test_availability_is_kept_with_the_lineup(client):
     assert r.json()["data"]["availability"] == {str(coach["id"]): "maybe"}
     bad = {**lineup, "availability": {str(coach["id"]): "probably"}}
     assert client.post("/api/lineups", json={"name": "2026-12-10", "data": bad}).status_code == 422
+
+
+def test_games_have_ordered_tactics_and_old_ones_upgrade(client):
+    from kategna import server
+    import json, sqlite3
+
+    setup_coach(client)
+    formation = client.get("/api/formations").json()[0]
+    t1, t2 = [t["id"] for t in client.get("/api/tactics").json()[:2]]
+    game = {"formation_id": formation["id"], "starters": [None] * 6, "tactic_ids": [t2, t1, t2]}
+    r = client.post("/api/lineups", json={"name": "2026-12-03", "data": game})
+    assert r.json()["data"]["tactic_ids"] == [t2, t1]
+    # a lineup saved before tactic_ids, with the old single tactic_id
+    conn = sqlite3.connect(server.DB_PATH)
+    conn.execute("INSERT INTO docs (kind, name, data, updated_at) VALUES ('lineup', '2026-11-26', ?, 'x')",
+                 (json.dumps({"formation_id": formation["id"], "tactic_id": t1, "starters": [None] * 6}),))
+    conn.commit()
+    old = next(l for l in client.get("/api/lineups").json() if l["name"] == "2026-11-26")
+    assert old["data"]["tactic_ids"] == [t1]
+    assert "tactic_id" not in old["data"]
