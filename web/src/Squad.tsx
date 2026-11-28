@@ -1,6 +1,7 @@
 import { ChevronDown, UserPlus, X } from "lucide-react";
 import { FormEvent, useState } from "react";
 import { POSITIONS, Position, Role, User, api, positionLabel, positionShort } from "./api";
+import { Pitch } from "./Pitch";
 import { ConfirmButton } from "./ui";
 
 function PositionSelect({ value, onChange, optional, label }: {
@@ -21,6 +22,61 @@ export function PositionTags({ user }: { user: User }) {
       <span className="pos primary" title={positionLabel(user.primary_position)}>{positionShort(user.primary_position)}</span>
       {user.secondary_position && <span className="pos" title={positionLabel(user.secondary_position)}>{positionShort(user.secondary_position)}</span>}
     </span>
+  );
+}
+
+// Where each position's names sit on the depth pitch, in pitch percentages (their goal at the
+// top). Wingers are split down both flanks.
+const ZONES: { pos: Position; x: number; y: number; side?: 0 | 1 }[] = [
+  { pos: "striker", x: 50, y: 16 },
+  { pos: "winger", x: 17, y: 36, side: 0 },
+  { pos: "winger", x: 83, y: 36, side: 1 },
+  { pos: "midfielder", x: 50, y: 46 },
+  { pos: "defender", x: 50, y: 68 },
+  { pos: "keeper", x: 50, y: 88 },
+];
+// The pitch drawing's viewBox is 68 x 104 with a 2-unit margin round a 64 x 100 pitch.
+const left = (x: number) => `${((x * 0.64 + 2) / 68) * 100}%`;
+const top = (y: number) => `${((y + 2) / 104) * 100}%`;
+
+// How many players a position needs before it counts as covered, for a squad rotating six.
+const NEEDED: Record<Position, number> = { keeper: 2, defender: 3, midfielder: 3, winger: 3, striker: 2 };
+
+function DepthPitch({ users }: { users: User[] }) {
+  const first = (u: User) => u.name.split(/\s+/)[0];
+  return (
+    <section className="depth" aria-label="Squad depth by position">
+      <div className="depth-pitch">
+        <Pitch tokens={[]} />
+        {ZONES.map((z, k) => {
+          const primary = users.filter((u) => u.primary_position === z.pos);
+          const secondary = users.filter((u) => u.secondary_position === z.pos);
+          // wingers alternate between the two flanks so neither side is crowded
+          const pick = <T,>(list: T[]) => (z.side === undefined ? list : list.filter((_, i) => i % 2 === z.side));
+          const total = primary.length + secondary.length;
+          const level = primary.length >= NEEDED[z.pos] ? "ok" : total >= NEEDED[z.pos] ? "thin" : "short";
+          return (
+            <div key={k} className="zone" style={{ left: left(z.x), top: top(z.y) }}>
+              {z.side !== 1 && (
+                <span className={`zone-head ${level}`} title={`${primary.length} play here first, ${secondary.length} as a second position`}>
+                  {positionShort(z.pos)} <b>{primary.length}</b>{secondary.length > 0 && <i>+{secondary.length}</i>}
+                </span>
+              )}
+              {pick(primary).map((u) => <span key={u.id} className="zone-name">{first(u)}</span>)}
+              {pick(secondary).map((u) => <span key={u.id} className="zone-name alt">{first(u)}</span>)}
+              {z.side === undefined && total === 0 && <span className="zone-name empty">Nobody</span>}
+            </div>
+          );
+        })}
+      </div>
+      <p className="depth-key">
+        <span><b className="dot ok" />Covered</span><span><b className="dot thin" />Only with second choices</span><span><b className="dot short" />Short</span>
+        <span className="muted">Bold: first position. Faded: second position.</span>
+      </p>
+      {users.some((u) => !u.primary_position) && (
+        <p className="muted small">{users.filter((u) => !u.primary_position).length} without a position aren't on the pitch.</p>
+      )}
+    </section>
   );
 }
 
@@ -47,6 +103,7 @@ export function Squad({ users, me, onChanged, onError }: {
         </div>
         {isCoach && <button className="btn primary" onClick={() => setAdding(true)}><UserPlus size={16} />Add someone</button>}
       </div>
+      <DepthPitch users={users} />
       {groups.map((g) => (
         <section key={g.title} className="squad-group">
           <h3>{g.title}</h3>

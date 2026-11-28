@@ -19,7 +19,7 @@ export interface User {
 export interface Point { x: number; y: number }
 export interface Slot extends Point { label: string }
 export interface Arrow { x1: number; y1: number; x2: number; y2: number; kind: "run" | "pass" }
-export interface Frame { positions: Point[]; arrows: Arrow[] }
+export interface Frame { positions: Point[]; arrows: Arrow[]; opponents?: Point[] }
 export interface Phase { frames: Frame[] }
 
 export interface FormationData { description: string; slots: Slot[] }

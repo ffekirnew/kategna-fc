@@ -233,3 +233,34 @@ def test_games_have_ordered_tactics_and_old_ones_upgrade(client):
     old = next(l for l in client.get("/api/lineups").json() if l["name"] == "2026-11-26")
     assert old["data"]["tactic_ids"] == [t1]
     assert "tactic_id" not in old["data"]
+
+
+def test_tactics_carry_opponents(client):
+    setup_coach(client)
+    press = next(t for t in client.get("/api/tactics").json() if t["name"] == "High press")
+    assert len(press["data"]["defence"]["frames"][0]["opponents"]) == 6
+    data = press["data"]
+    data["attack"]["frames"][0]["opponents"] = [{"x": 50, "y": 9}] * 7
+    assert client.put(f"/api/tactics/{press['id']}", json={"name": press["name"], "data": data}).status_code == 422
+
+
+def test_opponents_reach_existing_starter_tactics_once(client):
+    """A database seeded before opponents existed gets them, without overwriting a coach's own."""
+    import json, sqlite3
+    from kategna import server
+
+    setup_coach(client)
+    conn = sqlite3.connect(server.DB_PATH)
+    conn.row_factory = sqlite3.Row
+    row = conn.execute("SELECT id, data FROM docs WHERE name = 'High press'").fetchone()
+    data = json.loads(row["data"])
+    for f in data["attack"]["frames"] + data["defence"]["frames"]:
+        f["opponents"] = []
+    data["attack"]["frames"][0]["opponents"] = [{"x": 10, "y": 10}]  # a coach's own pin
+    conn.execute("UPDATE docs SET data = ? WHERE id = ?", (json.dumps(data), row["id"]))
+    conn.execute("DELETE FROM meta WHERE key = 'starter_opponents'")
+    conn.commit()
+    server.init_db()
+    press = next(t for t in client.get("/api/tactics").json() if t["name"] == "High press")
+    assert press["data"]["attack"]["frames"][0]["opponents"] == [{"x": 10.0, "y": 10.0}]
+    assert len(press["data"]["defence"]["frames"][0]["opponents"]) == 6

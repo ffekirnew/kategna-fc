@@ -166,6 +166,20 @@ def init_db() -> None:
                     (name, TacticData.model_validate(data).model_dump_json(), now()),
                 )
             conn.execute("INSERT INTO meta (key, value) VALUES ('starter_tactics', ?)", (now(),))
+        # Opponents came later: add them to the starter tactics still under their own names,
+        # step by step, but only to steps a coach hasn't given opponents of their own.
+        if not conn.execute("SELECT 1 FROM meta WHERE key = 'starter_opponents'").fetchone():
+            for row in conn.execute("SELECT id, name, data FROM docs WHERE kind = 'tactic'").fetchall():
+                extra = starters.OPPONENTS.get(row["name"])
+                if not extra:
+                    continue
+                data = json.loads(row["data"])
+                for phase, steps in extra.items():
+                    for frame, pins in zip(data[phase]["frames"], steps):
+                        if not frame.get("opponents"):
+                            frame["opponents"] = [{"x": x, "y": y} for x, y in pins]
+                conn.execute("UPDATE docs SET data = ? WHERE id = ?", (TacticData.model_validate(data).model_dump_json(), row["id"]))
+            conn.execute("INSERT INTO meta (key, value) VALUES ('starter_opponents', ?)", (now(),))
 
 
 # --- passwords and sessions --------------------------------------------------
@@ -246,6 +260,8 @@ class Arrow(BaseModel):
 class Frame(BaseModel):
     positions: list[Point] = Field(min_length=SLOTS, max_length=SLOTS)
     arrows: list[Arrow] = Field(default_factory=list, max_length=40)
+    # the other team's players in this step, as unlabelled pins
+    opponents: list[Point] = Field(default_factory=list, max_length=SLOTS)
 
 
 class Phase(BaseModel):

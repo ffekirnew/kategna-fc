@@ -242,6 +242,10 @@ files["lockup-stacked-colour.svg"] = svg(sw, 340, f'{place(crest_body("colour"),
 for name, ground, scheme in (("bone", BONE, "colour"), ("red", RED, "red"), ("dark", COAL, "dark")):
     files[f"app-icon-{name}.svg"] = svg(200, 200, f'<rect width="200" height="200" fill="{ground}"/>\n  {place(icon_body(scheme), 20, 22, 160)}')
 
+# Android crops app icons to a circle, squircle or teardrop: a maskable icon keeps the mark
+# inside the middle 60%, the safe zone every crop leaves alone.
+files["app-icon-maskable.svg"] = svg(200, 200, f'<rect width="200" height="200" fill="{BONE}"/>\n  {place(icon_body("colour"), 38, 40, 124)}')
+
 # A banner for the Telegram group, WhatsApp and social profiles (3:1).
 files["banner.svg"] = svg(1500, 500, f'''<defs>
     <radialGradient id="glow" cx="30%" cy="0%" r="95%">

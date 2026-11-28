@@ -2,6 +2,7 @@ import { ArrowRight, CalendarPlus, MapPin, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Formation, LeagueInfo, LeagueMatch, LeagueRow, Lineup, User, api } from "./api";
 import { Pitch } from "./Pitch";
+import { InstallCard } from "./install";
 import { VENUE_MAP } from "./rules";
 
 const UK_DAY = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short" });
@@ -160,6 +161,8 @@ export function Home({ league, lineups, formations, users, isCoach, onOpenLineup
           )}
         </div>
       </section>
+
+      <div className="md-install"><InstallCard /></div>
 
       <div className="md-grid">
         <section className="md-card md-lineup">
