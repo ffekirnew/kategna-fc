@@ -447,30 +447,35 @@ main.full { margin: 0 -16px; }
 
 @media (max-width: 760px) {
   /* phones: a compact header with the page name, and the tab bar along the bottom */
-  header.top { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--page) 88%, transparent);
-    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); margin: 0 -12px; padding: 8px 12px; }
+  /* no header on phones: the tab bar shows where you are, and More holds the account */
+  header.top { display: none; }
+  .app { padding-top: max(12px, env(safe-area-inset-top)); }
   header.top .tabs, header.top .me { display: none; }
   .brand h1 { display: block; }
   .brand h1 .club { display: none; }
   .brand h1 .page-name { display: inline; font: 700 20px/1.2 "Familjen Grotesk", sans-serif; }
   .crest { width: 34px; height: 34px; }
-  .app { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .app { padding-bottom: calc(104px + env(safe-area-inset-bottom)); }
+  /* a floating, rounded bar, clear of the screen edges and the home indicator */
   .tabbar {
-    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-    background: color-mix(in srgb, var(--panel) 92%, transparent); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
-    border-top: 1px solid var(--border); padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+    display: flex; position: fixed; z-index: 30;
+    left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    background: color-mix(in srgb, var(--panel) 86%, transparent); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    border: 1px solid color-mix(in srgb, var(--border) 80%, transparent); border-radius: 26px; padding: 6px;
+    box-shadow: 0 10px 30px rgb(30 10 8 / 0.18), 0 2px 6px rgb(30 10 8 / 0.08);
   }
   .tabbar button {
-    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; border: 0; background: none; cursor: pointer;
-    color: var(--muted); font-size: 10.5px; font-weight: 600; padding: 4px 0; min-height: 50px; justify-content: center;
-    -webkit-tap-highlight-color: transparent;
+    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; border: 0; background: none; cursor: pointer;
+    color: var(--muted); font-size: 10.5px; font-weight: 600; padding: 6px 0 5px; min-height: 52px; justify-content: center;
+    border-radius: 20px; -webkit-tap-highlight-color: transparent; transition: background 0.2s, color 0.2s;
   }
-  .tabbar button.active { color: var(--accent); }
+  .tabbar button.active { color: var(--accent); background: var(--accent-soft); }
   .tabbar button:active { transform: scale(0.94); }
   .sheet-backdrop { align-items: flex-end; padding: 0; }
   .sheet { max-width: none; border-radius: 20px 20px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); max-height: 92dvh; }
   .page-head { margin: 4px 0 14px; }
-  .page-head h2 { display: none; }
+  .page-head h2 { font: 700 26px/1.15 "Familjen Grotesk", sans-serif; }
   .page-head .btn.primary { width: 100%; padding: 11px; }
   .btn { min-height: 40px; }
   .videos { grid-template-columns: 1fr; }

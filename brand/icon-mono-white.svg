@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="Kategna FC">
+  <mask id="m-icon-white" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="200">
+    <circle cx="100" cy="116" r="80" fill="none" stroke="white" stroke-width="12"/>
+    <polygon points="54.24,2.80 93.76,69.36 100.00,65.20 106.24,69.36 145.76,2.80 147.84,90.16 137.44,119.28 112.48,165.04 100.00,175.44 87.52,165.04 62.56,119.28 52.16,90.16" fill="black" stroke="black" stroke-width="10.00" stroke-linejoin="round"/>
+    <polygon points="54.24,2.80 93.76,69.36 100.00,65.20 106.24,69.36 145.76,2.80 147.84,90.16 137.44,119.28 112.48,165.04 100.00,175.44 87.52,165.04 62.56,119.28 52.16,90.16" fill="white"/>
+    <polygon points="60.48,23.60 85.44,67.28 60.48,80.80" fill="black"/>
+    <polygon points="139.52,23.60 114.56,67.28 139.52,80.80" fill="black"/>
+    <polygon points="62.56,119.28 81.28,115.12 89.60,150.48 87.52,165.04 81.28,171.28 56.32,123.44" fill="black"/>
+    <polygon points="137.44,119.28 118.72,115.12 110.40,150.48 112.48,165.04 118.72,171.28 143.68,123.44" fill="black"/>
+    <polygon points="70.88,98.48 89.60,92.24 86.48,104.72" fill="black"/>
+    <polygon points="129.12,98.48 110.40,92.24 113.52,104.72" fill="black"/>
+    <polyline points="90.64,153.60 109.36,153.60" fill="none" stroke="black" stroke-width="2.70" stroke-linecap="round"/>
+  </mask>
+  <rect width="200" height="200" fill="#ffffff" mask="url(#m-icon-white)"/>
+</svg>

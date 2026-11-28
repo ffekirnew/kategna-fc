@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="Kategna FC">
   <rect width="200" height="200" fill="#fbf6ec"/>
-  <g transform="translate(100 102) scale(0.8) translate(-100 -100)">
+  <g transform="translate(20 22) scale(0.8)">
   <circle cx="100" cy="116" r="80" fill="#fbf6ec" stroke="#8f1f1a" stroke-width="12"/>
   <polygon points="54.24,2.80 93.76,69.36 100.00,65.20 106.24,69.36 145.76,2.80 147.84,90.16 137.44,119.28 112.48,165.04 100.00,175.44 87.52,165.04 62.56,119.28 52.16,90.16" fill="#fbf6ec" stroke="#fbf6ec" stroke-width="10.00" stroke-linejoin="round"/>
   <polygon points="54.24,2.80 68.80,44.40 52.16,90.16" fill="#b52a23" stroke="#b52a23" stroke-width="0.5" stroke-linejoin="round"/>
