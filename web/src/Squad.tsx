@@ -1,6 +1,6 @@
 import { UserPlus, X } from "lucide-react";
 import { FormEvent, useId, useState } from "react";
-import { Lineup, POSITIONS, Position, Role, User, api, joinedLabel, kitName, positionLabel, positionShort, surname } from "./api";
+import { Lineup, POSITIONS, Position, Role, User, api, callName, joinedLabel, kitName, positionLabel, positionShort } from "./api";
 import { Pitch } from "./Pitch";
 import { ConfirmButton, PageHead } from "./ui";
 
@@ -83,10 +83,10 @@ const digits = (v: string) => v.replace(/\D/g, "").slice(0, 6);
 const shirtNumber = (v: string) => (v === "" ? null : Math.min(99, Math.max(1, Number(v.replace(/\D/g, "")) || 1)));
 
 // The back of the white home shirt: set-in sleeves, a red crew collar, red cuffs and side
-// seams, soft fabric shading, the surname arched across the shoulders and a bold number.
+// seams, soft fabric shading, the first name arched across the shoulders and a bold number.
 export function Shirt({ user }: { user: User }) {
   const id = useId().replace(/:/g, "");
-  const name = surname(user.name);
+  const name = callName(user).toUpperCase();
   const body =
     "M41 9 Q60 17 79 9 L99 15 Q111 20 118 41 L105 55 Q97 50 91 46 Q93 86 92 123 Q60 130 28 123 Q27 86 29 46 Q23 50 15 55 L2 41 Q9 20 21 15 Z";
   return (
