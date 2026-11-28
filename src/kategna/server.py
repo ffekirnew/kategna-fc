@@ -1,0 +1,407 @@
+"""Kategna FC: accounts, formations, tactics and weekly lineups over a small JSON API.
+
+Coaches edit everything and create every account; players log in to view. Formations,
+tactics and lineups are stored as validated JSON documents in one table, since the
+UI always reads and writes them whole.
+"""
+
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import sqlite3
+from contextlib import asynccontextmanager, contextmanager
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import Cookie, Depends, FastAPI, HTTPException, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+DB_PATH = os.environ.get("KATEGNA_DB", "kategna.db")
+WEB_DIR = os.environ.get("KATEGNA_WEB_DIR", str(Path(__file__).resolve().parents[2] / "web" / "dist"))
+COOKIE = "kategna_session"
+SESSION_DAYS = 30
+SLOTS = 6  # a keeper and five outfield players
+
+Role = Literal["coach", "player"]
+Kind = Literal["formation", "tactic", "lineup"]
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  password TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('coach', 'player')),
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS docs (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('formation', 'tactic', 'lineup')),
+  name TEXT NOT NULL,
+  data TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+"""
+
+# x runs left to right and y from the opponent's goal (0) to ours (100).
+DEFAULT_FORMATIONS = {
+    "2-2-1": ("Solid at the back; the striker holds the ball up.",
+              [("GK", 50, 91), ("LB", 30, 72), ("RB", 70, 72), ("LM", 28, 47), ("RM", 72, 47), ("ST", 50, 22)]),
+    "1-2-2": ("One sweeper and two forwards; good for pressing high.",
+              [("GK", 50, 91), ("CB", 50, 73), ("LM", 26, 52), ("RM", 74, 52), ("LF", 34, 25), ("RF", 66, 25)]),
+    "2-1-2": ("Two at the back, a pivot in the middle, two up top.",
+              [("GK", 50, 91), ("LB", 30, 72), ("RB", 70, 72), ("CM", 50, 50), ("LF", 34, 25), ("RF", 66, 25)]),
+    "3-1-1": ("Defensive: three across the back to protect a lead.",
+              [("GK", 50, 91), ("LB", 22, 71), ("CB", 50, 74), ("RB", 78, 71), ("CM", 50, 48), ("ST", 50, 23)]),
+    "1-3-1": ("A diamond: wide midfielders give width going forward.",
+              [("GK", 50, 91), ("CB", 50, 74), ("LM", 20, 50), ("CM", 50, 52), ("RM", 80, 50), ("ST", 50, 23)]),
+}
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+
+
+# --- storage ---------------------------------------------------------------
+
+
+def connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")
+    return conn
+
+
+@contextmanager
+def db():
+    conn = connect()
+    try:
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def init_db() -> None:
+    with db() as conn:
+        conn.executescript(SCHEMA)
+        if conn.execute("SELECT COUNT(*) FROM docs WHERE kind = 'formation'").fetchone()[0] == 0:
+            for name, (description, slots) in DEFAULT_FORMATIONS.items():
+                data = {"description": description, "slots": [{"label": l, "x": x, "y": y} for l, x, y in slots]}
+                conn.execute(
+                    "INSERT INTO docs (kind, name, data, updated_at) VALUES ('formation', ?, ?, ?)",
+                    (name, json.dumps(data), now()),
+                )
+
+
+# --- passwords and sessions --------------------------------------------------
+
+
+def hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(password.encode(), salt=salt, n=2**14, r=8, p=1)
+    return f"scrypt${salt.hex()}${digest.hex()}"
+
+
+def check_password(password: str, stored: str) -> bool:
+    _, salt, digest = stored.split("$")
+    got = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1)
+    return hmac.compare_digest(got.hex(), digest)
+
+
+def user_dict(row: sqlite3.Row) -> dict:
+    return {"id": row["id"], "name": row["name"], "email": row["email"], "role": row["role"]}
+
+
+def start_session(response: Response, user_id: int) -> None:
+    token = secrets.token_urlsafe(32)
+    expires = datetime.now(UTC) + timedelta(days=SESSION_DAYS)
+    with db() as conn:
+        conn.execute("INSERT INTO sessions VALUES (?, ?, ?)", (token, user_id, expires.isoformat()))
+    response.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax")
+
+
+def current_user(kategna_session: Annotated[str | None, Cookie()] = None) -> dict:
+    if kategna_session:
+        with db() as conn:
+            row = conn.execute(
+                "SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires_at > ?",
+                (kategna_session, datetime.now(UTC).isoformat()),
+            ).fetchone()
+        if row:
+            return user_dict(row)
+    raise HTTPException(401, "Log in first")
+
+
+def coach(user: Annotated[dict, Depends(current_user)]) -> dict:
+    if user["role"] != "coach":
+        raise HTTPException(403, "Only coaches can change this")
+    return user
+
+
+User = Annotated[dict, Depends(current_user)]
+Coach = Annotated[dict, Depends(coach)]
+
+
+# --- request bodies ------------------------------------------------------------
+
+Coord = Annotated[float, Field(ge=0, le=100)]
+
+
+class Point(BaseModel):
+    x: Coord
+    y: Coord
+
+
+class Slot(Point):
+    label: str = Field(max_length=8)
+
+
+class Arrow(BaseModel):
+    x1: Coord
+    y1: Coord
+    x2: Coord
+    y2: Coord
+    kind: Literal["run", "pass"] = "run"
+
+
+class Frame(BaseModel):
+    positions: list[Point] = Field(min_length=SLOTS, max_length=SLOTS)
+    arrows: list[Arrow] = Field(default_factory=list, max_length=40)
+
+
+class Phase(BaseModel):
+    frames: list[Frame] = Field(min_length=1, max_length=20)
+
+
+class FormationData(BaseModel):
+    description: str = Field("", max_length=500)
+    slots: list[Slot] = Field(min_length=SLOTS, max_length=SLOTS)
+
+
+class TacticData(BaseModel):
+    description: str = Field("", max_length=2000)
+    formation_id: int | None = None
+    labels: list[str] = Field(min_length=SLOTS, max_length=SLOTS)
+    notes: list[str] = Field(min_length=SLOTS, max_length=SLOTS)
+    attack: Phase
+    defence: Phase
+
+
+class LineupData(BaseModel):
+    formation_id: int
+    tactic_id: int | None = None
+    # one user id (or nobody) per slot of the formation, in the formation's order
+    starters: list[int | None] = Field(min_length=SLOTS, max_length=SLOTS)
+    bench: list[int] = Field(default_factory=list, max_length=20)
+    notes: str = Field("", max_length=2000)
+
+
+DATA_MODELS = {"formation": FormationData, "tactic": TacticData, "lineup": LineupData}
+
+
+class DocIn(BaseModel):
+    # a lineup's name is its match date, YYYY-MM-DD
+    name: str = Field(min_length=1, max_length=80)
+    data: dict
+
+
+class Credentials(BaseModel):
+    email: str
+    password: str
+
+
+class NewUser(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    email: str = Field(min_length=3, max_length=200)
+    password: str = Field(min_length=8, max_length=200)
+    role: Role = "player"
+
+    @field_validator("email")
+    @classmethod
+    def looks_like_email(cls, v: str) -> str:
+        if "@" not in v:
+            raise ValueError("not an email address")
+        return v.strip()
+
+
+class UserPatch(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=80)
+    role: Role | None = None
+    password: str | None = Field(None, min_length=8, max_length=200)
+
+
+# --- app -----------------------------------------------------------------------
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(title="Kategna FC", lifespan=lifespan)
+
+
+def user_count() -> int:
+    with db() as conn:
+        return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True}
+
+
+@app.get("/api/setup")
+def setup_needed():
+    return {"needed": user_count() == 0}
+
+
+@app.post("/api/setup")
+def setup(body: NewUser, response: Response):
+    """Create the first coach. Only works while there are no accounts at all."""
+    with db() as conn:
+        if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
+            raise HTTPException(409, "Already set up")
+        cur = conn.execute(
+            "INSERT INTO users (name, email, password, role, created_at) VALUES (?, ?, ?, 'coach', ?)",
+            (body.name, body.email, hash_password(body.password), now()),
+        )
+    start_session(response, cur.lastrowid)
+    return me_by_id(cur.lastrowid)
+
+
+def me_by_id(user_id: int) -> dict:
+    with db() as conn:
+        return user_dict(conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone())
+
+
+@app.post("/api/login")
+def login(body: Credentials, response: Response):
+    with db() as conn:
+        row = conn.execute("SELECT * FROM users WHERE email = ?", (body.email.strip(),)).fetchone()
+    if not row or not check_password(body.password, row["password"]):
+        raise HTTPException(401, "Wrong email or password")
+    start_session(response, row["id"])
+    return user_dict(row)
+
+
+@app.post("/api/logout")
+def logout(response: Response, kategna_session: Annotated[str | None, Cookie()] = None):
+    if kategna_session:
+        with db() as conn:
+            conn.execute("DELETE FROM sessions WHERE token = ?", (kategna_session,))
+    response.delete_cookie(COOKIE)
+    return {"ok": True}
+
+
+@app.get("/api/me")
+def me(user: User):
+    return user
+
+
+@app.get("/api/users")
+def list_users(_: User):
+    with db() as conn:
+        return [user_dict(r) for r in conn.execute("SELECT * FROM users ORDER BY role, name COLLATE NOCASE")]
+
+
+@app.post("/api/users", status_code=201)
+def create_user(body: NewUser, _: Coach):
+    with db() as conn:
+        try:
+            cur = conn.execute(
+                "INSERT INTO users (name, email, password, role, created_at) VALUES (?, ?, ?, ?, ?)",
+                (body.name, body.email, hash_password(body.password), body.role, now()),
+            )
+        except sqlite3.IntegrityError:
+            raise HTTPException(409, f"{body.email} already has an account")
+    return me_by_id(cur.lastrowid)
+
+
+@app.patch("/api/users/{user_id}")
+def update_user(user_id: int, body: UserPatch, user: Coach):
+    if user_id == user["id"] and body.role == "player":
+        raise HTTPException(400, "You can't take away your own coach role")
+    with db() as conn:
+        if not conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone():
+            raise HTTPException(404, "No such user")
+        if body.name is not None:
+            conn.execute("UPDATE users SET name = ? WHERE id = ?", (body.name, user_id))
+        if body.role is not None:
+            conn.execute("UPDATE users SET role = ? WHERE id = ?", (body.role, user_id))
+        if body.password is not None:
+            conn.execute("UPDATE users SET password = ? WHERE id = ?", (hash_password(body.password), user_id))
+            # a new password logs them out everywhere else
+            conn.execute("DELETE FROM sessions WHERE user_id = ? AND user_id != ?", (user_id, user["id"]))
+    return me_by_id(user_id)
+
+
+@app.delete("/api/users/{user_id}", status_code=204)
+def delete_user(user_id: int, user: Coach):
+    if user_id == user["id"]:
+        raise HTTPException(400, "You can't delete your own account")
+    with db() as conn:
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+
+
+def doc_dict(row: sqlite3.Row) -> dict:
+    return {"id": row["id"], "name": row["name"], "data": json.loads(row["data"]), "updated_at": row["updated_at"]}
+
+
+def validated(kind: Kind, body: DocIn) -> str:
+    try:
+        data = DATA_MODELS[kind].model_validate(body.data)
+    except ValidationError as e:
+        raise HTTPException(422, e.errors(include_url=False, include_context=False, include_input=False))
+    return data.model_dump_json()
+
+
+@app.get("/api/{kind}s")
+def list_docs(kind: Kind, _: User):
+    order = "name DESC" if kind == "lineup" else "name COLLATE NOCASE"
+    with db() as conn:
+        return [doc_dict(r) for r in conn.execute(f"SELECT * FROM docs WHERE kind = ? ORDER BY {order}", (kind,))]
+
+
+@app.post("/api/{kind}s", status_code=201)
+def create_doc(kind: Kind, body: DocIn, user: Coach):
+    with db() as conn:
+        cur = conn.execute(
+            "INSERT INTO docs (kind, name, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)",
+            (kind, body.name, validated(kind, body), now(), user["id"]),
+        )
+        return doc_dict(conn.execute("SELECT * FROM docs WHERE id = ?", (cur.lastrowid,)).fetchone())
+
+
+@app.put("/api/{kind}s/{doc_id}")
+def update_doc(kind: Kind, doc_id: int, body: DocIn, user: Coach):
+    with db() as conn:
+        cur = conn.execute(
+            "UPDATE docs SET name = ?, data = ?, updated_at = ?, updated_by = ? WHERE id = ? AND kind = ?",
+            (body.name, validated(kind, body), now(), user["id"], doc_id, kind),
+        )
+        if cur.rowcount == 0:
+            raise HTTPException(404, f"No such {kind}")
+        return doc_dict(conn.execute("SELECT * FROM docs WHERE id = ?", (doc_id,)).fetchone())
+
+
+@app.delete("/api/{kind}s/{doc_id}", status_code=204)
+def delete_doc(kind: Kind, doc_id: int, _: Coach):
+    with db() as conn:
+        conn.execute("DELETE FROM docs WHERE id = ? AND kind = ?", (doc_id, kind))
+
+
+if Path(WEB_DIR).is_dir():
+    app.mount("/", StaticFiles(directory=WEB_DIR, html=True), name="web")
