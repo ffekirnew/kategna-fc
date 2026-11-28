@@ -89,3 +89,62 @@ def test_login_is_throttled(client):
     assert r.status_code == 429
     server.failures.clear()
     assert client.post("/api/login", json={"email": "coach@example.com", "password": "password1"}).status_code == 200
+
+
+def signed_init_data(token: str, user_id: int, age: int = 0) -> str:
+    """Init data signed the way Telegram signs it for a Mini App."""
+    import hashlib, hmac, json, time
+    from urllib.parse import urlencode
+
+    fields = {
+        "auth_date": str(int(time.time()) - age),
+        "query_id": "AAH",
+        "user": json.dumps({"id": user_id, "first_name": "Abebe"}, separators=(",", ":")),
+    }
+    check = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
+    secret = hmac.new(b"WebAppData", token.encode(), hashlib.sha256).digest()
+    fields["hash"] = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+    return urlencode(fields)
+
+
+def test_telegram_link_and_login(client, monkeypatch):
+    from kategna import server
+
+    monkeypatch.setattr(server, "BOT_TOKEN", "123:test-token")
+    coach = setup_coach(client)
+    assert coach["telegram"] is False
+    data = signed_init_data("123:test-token", 777)
+
+    # linked to nobody yet
+    client.post("/api/logout")
+    assert client.post("/api/telegram/login", json={"init_data": data}).status_code == 404
+
+    # log in once with email and password, then link
+    client.post("/api/login", json={"email": "coach@example.com", "password": "password1"})
+    assert client.post("/api/telegram/link", json={"init_data": data}).json()["telegram"] is True
+
+    # from now on Telegram alone logs in
+    client.post("/api/logout")
+    r = client.post("/api/telegram/login", json={"init_data": data})
+    assert r.status_code == 200 and r.json()["id"] == coach["id"]
+    assert client.get("/api/me").status_code == 200
+
+
+def test_telegram_rejects_forged_and_stale_data(client, monkeypatch):
+    from kategna import server
+
+    monkeypatch.setattr(server, "BOT_TOKEN", "123:test-token")
+    setup_coach(client)
+    forged = signed_init_data("999:someone-else", 777)
+    assert client.post("/api/telegram/login", json={"init_data": forged}).status_code == 401
+    stale = signed_init_data("123:test-token", 777, age=server.TELEGRAM_MAX_AGE + 60)
+    assert client.post("/api/telegram/login", json={"init_data": stale}).status_code == 401
+    tampered = signed_init_data("123:test-token", 777).replace("777", "778")
+    assert client.post("/api/telegram/login", json={"init_data": tampered}).status_code == 401
+
+
+def test_webhook_needs_telegrams_secret(client, monkeypatch):
+    from kategna import server
+
+    monkeypatch.setattr(server, "BOT_TOKEN", "123:test-token")
+    assert client.post("/api/telegram/webhook", json={}).status_code == 403

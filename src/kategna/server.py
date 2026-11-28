@@ -12,6 +12,8 @@ import os
 import secrets
 import sqlite3
 import time
+import urllib.request
+from urllib.parse import parse_qsl
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
@@ -31,6 +33,11 @@ SECURE_COOKIE = os.environ.get("KATEGNA_SECURE_COOKIE") == "1"
 # Failed logins allowed per client address and per email address in the window, before a wait.
 LOGIN_LIMIT = 8
 LOGIN_WINDOW = 15 * 60
+# The Telegram bot that opens the site as a Mini App. Unset turns Telegram sign-in off.
+BOT_TOKEN = os.environ.get("KATEGNA_TELEGRAM_BOT_TOKEN", "")
+SITE_URL = os.environ.get("KATEGNA_URL", "https://kategna.ffserver.cc")
+# How old Telegram's signed launch data may be before it's refused.
+TELEGRAM_MAX_AGE = 24 * 3600
 SLOTS = 6  # a keeper and five outfield players
 
 Role = Literal["coach", "player"]
@@ -103,6 +110,10 @@ def db():
 def init_db() -> None:
     with db() as conn:
         conn.executescript(SCHEMA)
+        # added with Telegram sign-in: the Telegram user each account is linked to
+        if "telegram_id" not in [r["name"] for r in conn.execute("PRAGMA table_info(users)")]:
+            conn.execute("ALTER TABLE users ADD COLUMN telegram_id INTEGER")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_telegram ON users(telegram_id)")
         if conn.execute("SELECT COUNT(*) FROM docs WHERE kind = 'formation'").fetchone()[0] == 0:
             for name, (description, slots) in DEFAULT_FORMATIONS.items():
                 data = {"description": description, "slots": [{"label": l, "x": x, "y": y} for l, x, y in slots]}
@@ -128,7 +139,10 @@ def check_password(password: str, stored: str) -> bool:
 
 
 def user_dict(row: sqlite3.Row) -> dict:
-    return {"id": row["id"], "name": row["name"], "email": row["email"], "role": row["role"]}
+    return {
+        "id": row["id"], "name": row["name"], "email": row["email"], "role": row["role"],
+        "telegram": row["telegram_id"] is not None,
+    }
 
 
 def start_session(response: Response, user_id: int) -> None:
@@ -437,6 +451,103 @@ def update_doc(kind: Kind, doc_id: int, body: DocIn, user: Coach):
 def delete_doc(kind: Kind, doc_id: int, _: Coach):
     with db() as conn:
         conn.execute("DELETE FROM docs WHERE id = ? AND kind = ?", (doc_id, kind))
+
+
+# --- Telegram ----------------------------------------------------------------------
+# Inside Telegram the site gets "init data": who opened it, signed with the bot token.
+# https://core.telegram.org/bots/webapps#validating-data-received-via-the-mini-app
+
+
+class InitData(BaseModel):
+    init_data: str = Field(max_length=4096)
+
+
+def telegram_user(init_data: str) -> dict:
+    """The Telegram user in signed init data, or 401 if the signature or age is wrong."""
+    if not BOT_TOKEN:
+        raise HTTPException(404, "Telegram sign-in isn't set up")
+    fields = dict(parse_qsl(init_data, keep_blank_values=True))
+    given = fields.pop("hash", "")
+    check = "\n".join(f"{k}={v}" for k, v in sorted(fields.items()))
+    secret = hmac.new(b"WebAppData", BOT_TOKEN.encode(), hashlib.sha256).digest()
+    expected = hmac.new(secret, check.encode(), hashlib.sha256).hexdigest()
+    if not given or not hmac.compare_digest(expected, given):
+        raise HTTPException(401, "Telegram's signature doesn't match")
+    if time.time() - int(fields.get("auth_date", "0")) > TELEGRAM_MAX_AGE:
+        raise HTTPException(401, "Telegram sign-in expired. Close and reopen the app.")
+    user = json.loads(fields.get("user", "{}"))
+    if "id" not in user:
+        raise HTTPException(401, "Telegram didn't say who you are")
+    return user
+
+
+@app.get("/api/telegram")
+def telegram_enabled():
+    return {"enabled": bool(BOT_TOKEN)}
+
+
+@app.post("/api/telegram/login")
+def telegram_login(body: InitData, response: Response):
+    tg = telegram_user(body.init_data)
+    with db() as conn:
+        row = conn.execute("SELECT * FROM users WHERE telegram_id = ?", (tg["id"],)).fetchone()
+    if not row:
+        raise HTTPException(404, "This Telegram account isn't linked to anyone in the squad yet")
+    start_session(response, row["id"])
+    return user_dict(row)
+
+
+@app.post("/api/telegram/link")
+def telegram_link(body: InitData, user: User):
+    """Link the Telegram account that opened the app to the logged-in account."""
+    tg = telegram_user(body.init_data)
+    with db() as conn:
+        other = conn.execute("SELECT name FROM users WHERE telegram_id = ? AND id != ?", (tg["id"], user["id"])).fetchone()
+        if other:
+            raise HTTPException(409, f"This Telegram account is already linked to {other['name']}")
+        conn.execute("UPDATE users SET telegram_id = ? WHERE id = ?", (tg["id"], user["id"]))
+    return me_by_id(user["id"])
+
+
+@app.delete("/api/users/{user_id}/telegram")
+def telegram_unlink(user_id: int, user: User):
+    if user_id != user["id"] and user["role"] != "coach":
+        raise HTTPException(403, "Only coaches can unlink someone else")
+    with db() as conn:
+        conn.execute("UPDATE users SET telegram_id = NULL WHERE id = ?", (user_id,))
+    return me_by_id(user_id)
+
+
+def bot_api(method: str, payload: dict) -> None:
+    req = urllib.request.Request(
+        f"https://api.telegram.org/bot{BOT_TOKEN}/{method}",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    urllib.request.urlopen(req, timeout=10).read()
+
+
+def webhook_secret() -> str:
+    # derived from the token, so there's no second secret to keep
+    return hashlib.sha256(f"webhook:{BOT_TOKEN}".encode()).hexdigest()[:48]
+
+
+@app.post("/api/telegram/webhook")
+def telegram_webhook(update: dict, request: Request):
+    """Answer messages to the bot with a button that opens the site."""
+    if not BOT_TOKEN or not hmac.compare_digest(
+        request.headers.get("x-telegram-bot-api-secret-token", ""), webhook_secret()
+    ):
+        raise HTTPException(403, "Not from Telegram")
+    message = update.get("message") or {}
+    chat = message.get("chat") or {}
+    if chat.get("type") == "private":
+        bot_api("sendMessage", {
+            "chat_id": chat["id"],
+            "text": "Kategna FC: this week's lineup, tactics and formations.",
+            "reply_markup": {"inline_keyboard": [[{"text": "Open Kategna", "web_app": {"url": SITE_URL}}]]},
+        })
+    return {"ok": True}
 
 
 if Path(WEB_DIR).is_dir():

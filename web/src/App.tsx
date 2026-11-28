@@ -6,6 +6,7 @@ import { Lineups } from "./Lineups";
 import { Login } from "./Login";
 import { Squad } from "./Squad";
 import { Tactics } from "./Tactics";
+import { inTelegram, initData, startTelegram } from "./telegram";
 
 type View = "lineup" | "tactics" | "formations" | "squad";
 const VIEWS: { id: View; label: string }[] = [
@@ -20,19 +21,31 @@ export function App() {
   const [me, setMe] = useState<User | null | undefined>(undefined);
   const [setupNeeded, setSetupNeeded] = useState(false);
 
+  // In Telegram, a linked account is signed in by Telegram itself; an unlinked one logs
+  // in once with email and password, and is linked to this Telegram account right after.
+  const signedIn = async (u: User) => {
+    if (inTelegram && !u.telegram) u = await api.telegramLink(initData).catch(() => u);
+    setMe(u);
+  };
+
   useEffect(() => {
-    api.me().then(setMe).catch(async (e) => {
-      if (e instanceof ApiError && e.status === 401) {
-        setSetupNeeded((await api.setupNeeded()).needed);
-        setMe(null);
-      } else {
-        setMe(null);
+    startTelegram();
+    api.me().then(signedIn).catch(async (e) => {
+      if (!(e instanceof ApiError && e.status === 401)) return setMe(null);
+      if (inTelegram) {
+        try {
+          return setMe(await api.telegramLogin(initData));
+        } catch {
+          // not linked yet: fall through to the login form
+        }
       }
+      setSetupNeeded((await api.setupNeeded()).needed);
+      setMe(null);
     });
   }, []);
 
   if (me === undefined) return null;
-  if (me === null) return <Login setup={setupNeeded} onDone={(u) => { setSetupNeeded(false); setMe(u); }} />;
+  if (me === null) return <Login setup={setupNeeded} telegram={inTelegram} onDone={(u) => { setSetupNeeded(false); signedIn(u); }} />;
   return <Club me={me} onLogout={() => api.logout().finally(() => setMe(null))} />;
 }
 

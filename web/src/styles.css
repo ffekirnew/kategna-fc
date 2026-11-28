@@ -224,6 +224,7 @@ main { animation: rise 0.25s ease-out; }
   display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; flex: none;
   background: var(--accent-soft); color: var(--accent); font-weight: 700;
 }
+.tg { margin-left: 8px; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgb(42 171 238 / 0.14); color: #1d8fd1; vertical-align: 1px; }
 .role { font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--sunken); }
 .role.coach { background: var(--accent-soft); color: var(--accent); }
 .member-actions { display: flex; gap: 6px; flex-wrap: wrap; }

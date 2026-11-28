@@ -74,6 +74,7 @@ function Member({ user, me, onChanged, onError }: { user: User; me: User; onChan
   const self = user.id === me.id;
 
   const setRole = (role: Role) => api.updateUser(user.id, { role }).then(onChanged).catch(onError);
+  const unlink = () => api.telegramUnlink(user.id).then(onChanged).catch(onError);
   const reset = (e: FormEvent) => {
     e.preventDefault();
     api.updateUser(user.id, { password }).then(() => { setResetting(false); setPassword(""); }).catch(onError);
@@ -83,7 +84,7 @@ function Member({ user, me, onChanged, onError }: { user: User; me: User; onChan
     <li className="member">
       <span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span>
       <span className="who">
-        <strong>{user.name}{self && <span className="muted"> (you)</span>}</strong>
+        <strong>{user.name}{self && <span className="muted"> (you)</span>}{user.telegram && <span className="tg" title="Signs in through Telegram">Telegram</span>}</strong>
         <span className="muted">{user.email}</span>
       </span>
       {isCoach && !self ? (
@@ -105,6 +106,7 @@ function Member({ user, me, onChanged, onError }: { user: User; me: User; onChan
           ) : (
             <>
               <button className="btn ghost" onClick={() => setResetting(true)}>{self ? "Change password" : "Reset password"}</button>
+              {user.telegram && <button className="btn ghost" onClick={unlink}>Unlink Telegram</button>}
               {!self && <ConfirmButton label="Remove" confirm="Tap again to remove" onConfirm={() => api.deleteUser(user.id).then(onChanged).catch(onError)} />}
             </>
           )}

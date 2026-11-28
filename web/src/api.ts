@@ -1,5 +1,5 @@
 export type Role = "coach" | "player";
-export interface User { id: number; name: string; email: string; role: Role }
+export interface User { id: number; name: string; email: string; role: Role; telegram: boolean }
 
 // Pitch coordinates are percentages: x left to right, y from their goal (0) to ours (100).
 export interface Point { x: number; y: number }
@@ -61,6 +61,9 @@ export const api = {
   createUser: (b: { name: string; email: string; password: string; role: Role }) => request<User>("POST", "/users", b),
   updateUser: (id: number, b: { name?: string; role?: Role; password?: string }) => request<User>("PATCH", `/users/${id}`, b),
   deleteUser: (id: number) => request<void>("DELETE", `/users/${id}`),
+  telegramLogin: (init_data: string) => request<User>("POST", "/telegram/login", { init_data }),
+  telegramLink: (init_data: string) => request<User>("POST", "/telegram/link", { init_data }),
+  telegramUnlink: (id: number) => request<User>("DELETE", `/users/${id}/telegram`),
   list: <T>(kind: Kind) => request<Doc<T>[]>("GET", `/${kind}s`),
   create: <T>(kind: Kind, name: string, data: T) => request<Doc<T>>("POST", `/${kind}s`, { name, data }),
   update: <T>(kind: Kind, id: number, name: string, data: T) => request<Doc<T>>("PUT", `/${kind}s/${id}`, { name, data }),
