@@ -27,10 +27,21 @@ export function Login({ setup, telegram, onDone }: { setup: boolean; telegram: b
 
   return (
     <div className="login">
+      {/* the Home hero's stage: floodlights, a faint pitch and the club's name in Ge'ez */}
+      <div className="beam left" aria-hidden />
+      <div className="beam right" aria-hidden />
+      <svg className="login-pitch" viewBox="0 0 400 240" preserveAspectRatio="xMidYMax slice" aria-hidden>
+        <rect x="20" y="20" width="360" height="400" rx="4" />
+        <line x1="20" y1="200" x2="380" y2="200" />
+        <circle cx="200" cy="200" r="46" />
+      </svg>
+      <span className="login-word" lang="am" aria-hidden>ቃተኛ</span>
+
       <form className="login-card" onSubmit={submit}>
         <img className="crest big" src="/crest.svg" alt="Kategna FC crest" />
-        <h1>Kategna FC</h1>
-        <p className="muted">
+        <h1 className="club-name">Kategna FC <span className="est">Est. 2025</span></h1>
+        <p className="login-sub">Euston Thursday 6's</p>
+        <p className="login-note">
           {setup
             ? "Create the first coach account."
             : telegram

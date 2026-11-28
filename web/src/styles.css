@@ -627,6 +627,9 @@ a.more-item { text-decoration: none; }
 
 
 .pin-input { letter-spacing: 0.4em; font-variant-numeric: tabular-nums; }
+/* the wide spacing is for the dots; the hint text keeps normal spacing */
+.pin-input::placeholder { letter-spacing: normal; }
+.pin-input:placeholder-shown { letter-spacing: normal; }
 .pin-nudge {
   display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; cursor: pointer;
   background: #fff5d9; color: #5a3d00; border: 1px solid #f0d58a; border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; font-size: 14px;
@@ -762,6 +765,43 @@ a.more-item { text-decoration: none; }
   display: inline-grid; place-items: center; width: 22px; height: 15px; border-radius: 3px; background: #f2c230;
   color: #5a4100; font-size: 10px; font-weight: 900; box-shadow: inset 0 0 0 1px #b8890f;
 }
+
+/* --- login: the first thing players see, on the Home hero's floodlit stage ----------------------- */
+
+.login {
+  position: relative; overflow: hidden; isolation: isolate; color: #fff4ef;
+  background: radial-gradient(120% 90% at 50% 0%, #7a1712 0%, #3d0d0b 45%, #120b0b 85%);
+  --flood: rgb(255 244 214 / 0.16);
+  padding-top: max(16px, env(safe-area-inset-top)); padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+.login-pitch {
+  position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 55%; z-index: -1;
+  fill: none; stroke: rgb(255 255 255 / 0.09); stroke-width: 1.4; transform: perspective(420px) rotateX(52deg); transform-origin: bottom;
+}
+.login-word {
+  position: absolute; right: -4%; bottom: -6%; z-index: -1; pointer-events: none;
+  font: 900 clamp(140px, 34vw, 340px)/1 "Noto Sans Ethiopic", sans-serif; color: rgb(255 255 255 / 0.05);
+}
+.login .login-card {
+  background: rgb(24 12 11 / 0.55); border: 1px solid rgb(255 255 255 / 0.12); color: #fff4ef;
+  backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.45); animation: rise-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes rise-in { from { opacity: 0; transform: translateY(16px); } }
+.login .crest.big { width: 132px; height: 132px; filter: drop-shadow(0 14px 30px rgb(0 0 0 / 0.5)); }
+.login .club-name { justify-content: center; font-size: 17px; margin: 2px 0 0; }
+.login-sub { margin: 0; color: #ffb3a6; font: 700 12px/1 "Familjen Grotesk", sans-serif; letter-spacing: 0.16em; text-transform: uppercase; }
+.login-note { margin: 6px 0 4px; color: #f2cfc8; font-size: 14px; }
+.login .field { color: #f2cfc8; }
+.login .field input {
+  background: rgb(255 255 255 / 0.08); border-color: rgb(255 255 255 / 0.18); color: #fff; color-scheme: dark;
+}
+.login .field input::placeholder { color: rgb(255 255 255 / 0.45); }
+.login .field input:focus { border-color: #ff8f7d; background: rgb(255 255 255 / 0.12); }
+.login .btn.primary { background: #e0392f; border-color: #e0392f; color: #fff; }
+.login .btn.ghost { color: #f2cfc8; }
+.login .btn.ghost:hover { background: rgb(255 255 255 / 0.08); color: #fff; }
+.login .error { color: #ffb3a6; }
 
 @media (max-width: 760px) {
   .squad-layout .stats-card { grid-column: auto; order: 0; }
