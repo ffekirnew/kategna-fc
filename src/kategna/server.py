@@ -298,6 +298,12 @@ class TacticData(BaseModel):
     defence: Phase
 
 
+# When someone joined the club: a month (2024-03) or a day (2024-03-14).
+Joined = Annotated[str, Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$")]
+# goals or assists in one game, per player
+Count = Annotated[int, Field(ge=0, le=30)]
+
+
 class LineupData(BaseModel):
     formation_id: int
     # the game's tactics in order, shown as Tactic A, B, C...
@@ -354,10 +360,6 @@ class DocIn(BaseModel):
 # password, which works in the PIN field until its owner sets a PIN (pin_set = 0 until then).
 Pin = Annotated[str, Field(pattern=r"^\d{4,6}$")]
 ShirtNumber = Annotated[int, Field(ge=1, le=99)]
-# When someone joined the club: a month (2024-03) or a day (2024-03-14).
-Joined = Annotated[str, Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$")]
-# goals or assists in one game, per player
-Count = Annotated[int, Field(ge=0, le=30)]
 
 
 class Credentials(BaseModel):

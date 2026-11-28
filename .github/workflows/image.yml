@@ -12,7 +12,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uv venv && uv pip install -e '.[dev]'
+      # the same Python as the image (python:3.13-slim), so the tests see what production runs
+      - run: uv venv --python 3.13 && uv pip install -e '.[dev]'
       - run: .venv/bin/pytest -q
       - uses: actions/setup-node@v4
         with:
