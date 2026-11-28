@@ -1,25 +1,35 @@
+import { ArrowRight } from "lucide-react";
 import { FormEvent, useState } from "react";
-import { User, api } from "./api";
+import { User, api, firstName } from "./api";
 
-// The login form, or, while there are no accounts yet, the form that creates the first coach.
-// Accounts sign in with an email and a PIN of 4 to 6 digits; an account from before PINs
-// can still use its old password, through "Use my old password".
+// The last email used on this phone, so a returning player only types their PIN.
+const KEY = "kategna.email";
+const remembered = () => { try { return JSON.parse(localStorage.getItem(KEY) ?? "null") as { email: string; name: string } | null; } catch { return null; } };
+const remember = (email: string, name: string) => { try { localStorage.setItem(KEY, JSON.stringify({ email, name })); } catch { /* private mode */ } };
+const forget = () => { try { localStorage.removeItem(KEY); } catch { /* private mode */ } };
+
+// The first thing players see: the crest on the floodlit stage, and as little else as possible.
+// While there are no accounts yet, it's the form that creates the first coach.
 export function Login({ setup, telegram, onDone }: { setup: boolean; telegram: boolean; onDone: (u: User) => void }) {
+  const [known, setKnown] = useState(() => (setup ? null : remembered()));
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(known?.email ?? "");
   const [pin, setPin] = useState("");
-  const [oldPassword, setOldPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [help, setHelp] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      onDone(setup ? await api.setup({ name, email, pin }) : await api.login(email, pin));
+      const u = setup ? await api.setup({ name, email, pin }) : await api.login(email, pin);
+      remember(email, u.name);
+      onDone(u);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+      setPin("");
     } finally {
       setBusy(false);
     }
@@ -27,7 +37,6 @@ export function Login({ setup, telegram, onDone }: { setup: boolean; telegram: b
 
   return (
     <div className="login">
-      {/* the Home hero's stage: floodlights, a faint pitch and the club's name in Ge'ez */}
       <div className="beam left" aria-hidden />
       <div className="beam right" aria-hidden />
       <svg className="login-pitch" viewBox="0 0 400 240" preserveAspectRatio="xMidYMax slice" aria-hidden>
@@ -35,46 +44,52 @@ export function Login({ setup, telegram, onDone }: { setup: boolean; telegram: b
         <line x1="20" y1="200" x2="380" y2="200" />
         <circle cx="200" cy="200" r="46" />
       </svg>
-      <span className="login-word" lang="am" aria-hidden>ቃተኛ</span>
 
-      <form className="login-card" onSubmit={submit}>
-        <img className="crest big" src="/crest.svg" alt="Kategna FC crest" />
-        <h1 className="club-name">Kategna FC <span className="est">Est. 2025</span></h1>
-        <p className="login-sub">Euston Thursday 6's</p>
-        <p className="login-note">
-          {setup
-            ? "Create the first coach account."
-            : telegram
-              ? "Log in once with your email and the PIN your coach gave you. After that, Telegram signs you in."
-              : "Log in with your email and PIN."}
-        </p>
-        {setup && (
-          <label className="field">Your name
-            <input value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
-          </label>
-        )}
-        <label className="field">Email
-          <input type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus={!setup} autoComplete="email" />
-        </label>
-        {oldPassword ? (
-          <label className="field">Old password
-            <input type="password" value={pin} onChange={(e) => setPin(e.target.value)} required autoComplete="current-password" />
-          </label>
-        ) : (
-          <label className="field">PIN
-            <input className="pin-input" type="password" inputMode="numeric" pattern="\d{4,6}" maxLength={6} minLength={4}
-              value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} required
-              autoComplete={setup ? "new-password" : "current-password"} placeholder="4 to 6 digits" />
-          </label>
-        )}
-        {error && <p className="error">{error}</p>}
-        <button className="btn primary wide" disabled={busy}>{setup ? "Create coach account" : "Log in"}</button>
-        {!setup && (
-          <button type="button" className="btn ghost small" onClick={() => { setOldPassword(!oldPassword); setPin(""); }}>
-            {oldPassword ? "Use a PIN" : "Had a password before PINs? Use it once"}
+      <main className="login-stage">
+        <div className="login-crest">
+          <span className="glow" aria-hidden />
+          <img src="/crest.svg" alt="Kategna FC" />
+        </div>
+        <p className="login-est">Est. 2025</p>
+
+        <form className="login-form" onSubmit={submit}>
+          {known ? (
+            <p className="welcome">
+              Welcome back, <strong>{firstName(known.name)}</strong>
+              <button type="button" className="link" onClick={() => { forget(); setKnown(null); setEmail(""); }}>Not you?</button>
+            </p>
+          ) : (
+            <>
+              {setup && (
+                <input aria-label="Your name" placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} required autoFocus />
+              )}
+              <input type="email" inputMode="email" aria-label="Email" placeholder="Email" value={email}
+                onChange={(e) => setEmail(e.target.value)} required autoFocus={!setup} autoComplete="email" />
+            </>
+          )}
+          <input className="pin" type="password" inputMode="numeric" aria-label="PIN" placeholder={setup ? "Choose a PIN" : "PIN"}
+            pattern="\d{4,6}" minLength={4} maxLength={6} value={pin} required autoFocus={!!known}
+            autoComplete={setup ? "new-password" : "current-password"}
+            onChange={(e) => { setPin(e.target.value.replace(/\D/g, "")); setError(null); }} />
+          {error && <p className="login-error" role="alert">{error}</p>}
+          {telegram && !error && <p className="login-tg">Just this once: after this, Telegram signs you in.</p>}
+          <button className="go" disabled={busy}>
+            {busy ? "…" : setup ? "Create coach account" : <>Let's go <ArrowRight size={18} strokeWidth={2.5} /></>}
           </button>
+        </form>
+
+        {!setup && (
+          <div className="login-help">
+            <button type="button" className="link" aria-expanded={help} onClick={() => setHelp(!help)}>Forgot your PIN?</button>
+            {help && (
+              <p className="help-text">
+                Ask a coach: they can set you a new one in <strong>Squad</strong>.
+                {!telegram && <> Or open Kategna from the team's <strong>Telegram bot</strong>, which signs you in without one.</>}
+              </p>
+            )}
+          </div>
         )}
-      </form>
+      </main>
     </div>
   );
 }
