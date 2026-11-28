@@ -11,12 +11,14 @@ import json
 import os
 import secrets
 import sqlite3
+import time
+from collections import defaultdict, deque
 from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Response
+from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
@@ -24,6 +26,11 @@ DB_PATH = os.environ.get("KATEGNA_DB", "kategna.db")
 WEB_DIR = os.environ.get("KATEGNA_WEB_DIR", str(Path(__file__).resolve().parents[2] / "web" / "dist"))
 COOKIE = "kategna_session"
 SESSION_DAYS = 30
+# Set behind HTTPS (the public site), so the session cookie is never sent over plain HTTP.
+SECURE_COOKIE = os.environ.get("KATEGNA_SECURE_COOKIE") == "1"
+# Failed logins allowed per client address and per email address in the window, before a wait.
+LOGIN_LIMIT = 8
+LOGIN_WINDOW = 15 * 60
 SLOTS = 6  # a keeper and five outfield players
 
 Role = Literal["coach", "player"]
@@ -129,7 +136,7 @@ def start_session(response: Response, user_id: int) -> None:
     expires = datetime.now(UTC) + timedelta(days=SESSION_DAYS)
     with db() as conn:
         conn.execute("INSERT INTO sessions VALUES (?, ?, ?)", (token, user_id, expires.isoformat()))
-    response.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax")
+    response.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True, samesite="lax", secure=SECURE_COOKIE)
 
 
 def current_user(kategna_session: Annotated[str | None, Cookie()] = None) -> dict:
@@ -287,12 +294,41 @@ def me_by_id(user_id: int) -> dict:
         return user_dict(conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone())
 
 
+# Failed login times, per client address and per email address. Kept in memory: a restart
+# clears them, which is fine for slowing down password guessing.
+failures: dict[str, deque[float]] = defaultdict(deque)
+
+
+def client_address(request: Request) -> str:
+    # Cloudflare's tunnel is the only way in from outside, and it sets this header itself.
+    return request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "unknown")
+
+
+def check_throttle(keys: list[str]) -> None:
+    cutoff = time.monotonic() - LOGIN_WINDOW
+    for key in keys:
+        times = failures[key]
+        while times and times[0] < cutoff:
+            times.popleft()
+        if len(times) >= LOGIN_LIMIT:
+            wait = int(times[0] - cutoff) // 60 + 1
+            raise HTTPException(429, f"Too many failed logins. Try again in {wait} minute{'s' if wait != 1 else ''}.")
+
+
 @app.post("/api/login")
-def login(body: Credentials, response: Response):
+def login(body: Credentials, request: Request, response: Response):
+    email = body.email.strip().lower()
+    keys = [f"ip:{client_address(request)}", f"email:{email}"]
+    check_throttle(keys)
     with db() as conn:
-        row = conn.execute("SELECT * FROM users WHERE email = ?", (body.email.strip(),)).fetchone()
+        row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
     if not row or not check_password(body.password, row["password"]):
+        now_ = time.monotonic()
+        for key in keys:
+            failures[key].append(now_)
         raise HTTPException(401, "Wrong email or password")
+    for key in keys:
+        failures.pop(key, None)
     start_session(response, row["id"])
     return user_dict(row)
 

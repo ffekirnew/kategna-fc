@@ -18,3 +18,19 @@ uv venv && uv pip install -e ".[dev]"
 ```
 
 For UI work, run `./run.sh` and `cd web && npm run dev`; Vite proxies `/api` to port 8030.
+
+## Deploy
+
+Every push to `main` runs the tests and publishes `ghcr.io/ffekirnew/kategna-fc`. The image serves the UI and the API on port 8000 and keeps its database at `/data/kategna.db`.
+
+| Variable | Default | |
+| --- | --- | --- |
+| `KATEGNA_DB` | `/data/kategna.db` in the image | SQLite file |
+| `KATEGNA_WEB_DIR` | `/app/web` in the image | built UI |
+| `KATEGNA_SECURE_COOKIE` | unset | `1` behind HTTPS, so the session cookie is only sent over HTTPS |
+
+Failed logins are limited to 8 per client address and per email address every 15 minutes. Behind Cloudflare the client address comes from `CF-Connecting-IP`, so the app must only be reachable through the tunnel.
+
+## Brand
+
+`brand/` holds the crest (`crest.svg`), the small mark (`icon.svg`) and the home-screen icon (`app-icon.svg`). `brand/crest.py` draws all three, with the lettering converted to outlines; the copies in `web/public/` are what the site serves.

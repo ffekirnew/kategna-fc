@@ -74,3 +74,18 @@ def test_tactic_frames(client):
     r = client.post("/api/tactics", json={"name": "Kick-off routine", "data": tactic})
     assert r.status_code == 201
     assert r.json()["data"]["attack"]["frames"][0]["arrows"][0]["kind"] == "pass"
+
+
+def test_login_is_throttled(client):
+    from kategna import server
+
+    setup_coach(client)
+    client.post("/api/logout")
+    server.failures.clear()
+    for _ in range(server.LOGIN_LIMIT):
+        assert client.post("/api/login", json={"email": "coach@example.com", "password": "wrong"}).status_code == 401
+    # even the right password waits once the limit is hit
+    r = client.post("/api/login", json={"email": "coach@example.com", "password": "password1"})
+    assert r.status_code == 429
+    server.failures.clear()
+    assert client.post("/api/login", json={"email": "coach@example.com", "password": "password1"}).status_code == 200
