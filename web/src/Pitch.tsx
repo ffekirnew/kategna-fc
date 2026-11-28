@@ -16,16 +16,19 @@ export interface Token extends Point {
   empty?: boolean;
 }
 
-export type Tool = "move" | "run" | "pass" | "opponent";
+export type Tool = "move" | "run" | "pass" | "opponent" | "ball";
 
 export function Pitch({
-  tokens, arrows = [], opponents = [], editable = false, tool = "move", animate = false, selected,
+  tokens, arrows = [], opponents = [], ball, onBall, editable = false, tool = "move", animate = false, selected,
   onMove, onSelect, onAddArrow, onRemoveArrow, onMoveOpponent, onAddOpponent, onRemoveOpponent, small = false,
 }: {
   tokens: Token[];
   arrows?: Arrow[];
   // the other team, as unlabelled pins
   opponents?: Point[];
+  ball?: Point | null;
+  // moves or places the ball; null takes it off the pitch
+  onBall?: (p: Point | null) => void;
   onMoveOpponent?: (i: number, p: Point) => void;
   onAddOpponent?: (p: Point) => void;
   onRemoveOpponent?: (i: number) => void;
@@ -41,7 +44,7 @@ export function Pitch({
 }) {
   const svg = useRef<SVGSVGElement>(null);
   // our player i, or opponent i
-  const [dragging, setDragging] = useState<{ them: boolean; i: number } | null>(null);
+  const [dragging, setDragging] = useState<{ them: boolean; i: number } | "ball" | null>(null);
   const [draft, setDraft] = useState<Arrow | null>(null);
 
   // pointer position in pitch percentages
@@ -56,12 +59,14 @@ export function Pitch({
   const down = (e: PointerEvent<SVGSVGElement>) => {
     if (!editable || tool === "move") return;
     if (tool === "opponent") return onAddOpponent?.(at(e));
+    if (tool === "ball") return onBall?.(at(e));
     svg.current!.setPointerCapture(e.pointerId);
     const p = at(e);
     setDraft({ x1: p.x, y1: p.y, x2: p.x, y2: p.y, kind: tool });
   };
   const move = (e: PointerEvent<SVGSVGElement>) => {
-    if (dragging) (dragging.them ? onMoveOpponent : onMove)?.(dragging.i, at(e));
+    if (dragging === "ball") onBall?.(at(e));
+    else if (dragging) (dragging.them ? onMoveOpponent : onMove)?.(dragging.i, at(e));
     else if (draft) setDraft({ ...draft, ...(({ x, y }) => ({ x2: x, y2: y }))(at(e)) });
   };
   const up = () => {
@@ -75,6 +80,14 @@ export function Pitch({
     e.stopPropagation();
     svg.current!.setPointerCapture(e.pointerId);
     setDragging({ them: false, i });
+  };
+  const grabBall = (e: PointerEvent) => {
+    if (!editable) return;
+    e.stopPropagation();
+    if (tool === "ball") return onBall?.(null);
+    if (tool !== "move") return;
+    svg.current!.setPointerCapture(e.pointerId);
+    setDragging("ball");
   };
   // With the opponent tool a tap removes the pin; with the move tool it drags.
   const grabOpponent = (i: number) => (e: PointerEvent) => {
@@ -173,6 +186,20 @@ export function Pitch({
           {t.name && <text className="name" y={r + 3.2} fontSize="2.7">{t.name}</text>}
         </g>
       ))}
+      {ball && (
+        <g
+          className={`ball ${editable && tool === "ball" ? "removable" : ""}`}
+          style={{
+            transform: `translate(${sx(ball.x)}px, ${sy(ball.y)}px)`,
+            transition: animate && dragging === null ? "transform 0.9s cubic-bezier(0.45, 0, 0.25, 1)" : "none",
+          }}
+          onPointerDown={grabBall}
+        >
+          <circle r={small ? 2.2 : 1.7} />
+          <path d={small ? "M-0.7 -0.6 L0.7 -0.6 L1 0.5 L0 1.1 L-1 0.5 Z" : "M-0.55 -0.45 L0.55 -0.45 L0.75 0.4 L0 0.85 L-0.75 0.4 Z"} />
+          {editable && tool === "ball" && <title>Tap to take the ball off</title>}
+        </g>
+      )}
     </svg>
   );
 }

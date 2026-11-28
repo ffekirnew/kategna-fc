@@ -134,9 +134,10 @@ def init_db() -> None:
         if "telegram_id" not in [r["name"] for r in conn.execute("PRAGMA table_info(users)")]:
             conn.execute("ALTER TABLE users ADD COLUMN telegram_id INTEGER")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_telegram ON users(telegram_id)")
-        for column in ("primary_position", "secondary_position"):
+        for column, kind in (("primary_position", "TEXT"), ("secondary_position", "TEXT"), ("number", "INTEGER"),
+                             ("pin_set", "INTEGER NOT NULL DEFAULT 0")):
             if column not in [r["name"] for r in conn.execute("PRAGMA table_info(users)")]:
-                conn.execute(f"ALTER TABLE users ADD COLUMN {column} TEXT")
+                conn.execute(f"ALTER TABLE users ADD COLUMN {column} {kind}")
         conn.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
         # Databases from before resources limited `kind` with a CHECK, which SQLite can't
         # drop in place: copy the table without it.
@@ -180,6 +181,19 @@ def init_db() -> None:
                             frame["opponents"] = [{"x": x, "y": y} for x, y in pins]
                 conn.execute("UPDATE docs SET data = ? WHERE id = ?", (TacticData.model_validate(data).model_dump_json(), row["id"]))
             conn.execute("INSERT INTO meta (key, value) VALUES ('starter_opponents', ?)", (now(),))
+        # The ball came later still: the same, for steps that don't have one yet.
+        if not conn.execute("SELECT 1 FROM meta WHERE key = 'starter_ball'").fetchone():
+            for row in conn.execute("SELECT id, name, data FROM docs WHERE kind = 'tactic'").fetchall():
+                extra = starters.BALL.get(row["name"])
+                if not extra:
+                    continue
+                data = json.loads(row["data"])
+                for phase, spots in extra.items():
+                    for frame, (x, y) in zip(data[phase]["frames"], spots):
+                        if not frame.get("ball"):
+                            frame["ball"] = {"x": x, "y": y}
+                conn.execute("UPDATE docs SET data = ? WHERE id = ?", (TacticData.model_validate(data).model_dump_json(), row["id"]))
+            conn.execute("INSERT INTO meta (key, value) VALUES ('starter_ball', ?)", (now(),))
 
 
 # --- passwords and sessions --------------------------------------------------
@@ -202,6 +216,7 @@ def user_dict(row: sqlite3.Row) -> dict:
         "id": row["id"], "name": row["name"], "email": row["email"], "role": row["role"],
         "telegram": row["telegram_id"] is not None,
         "primary_position": row["primary_position"], "secondary_position": row["secondary_position"],
+        "number": row["number"], "has_pin": bool(row["pin_set"]),
     }
 
 
@@ -262,6 +277,7 @@ class Frame(BaseModel):
     arrows: list[Arrow] = Field(default_factory=list, max_length=40)
     # the other team's players in this step, as unlabelled pins
     opponents: list[Point] = Field(default_factory=list, max_length=SLOTS)
+    ball: Point | None = None
 
 
 class Phase(BaseModel):
@@ -326,16 +342,28 @@ class DocIn(BaseModel):
     data: dict
 
 
+# Accounts sign in with a PIN of 4 to 6 digits. Accounts made before PINs still have a
+# password, which works in the PIN field until its owner sets a PIN (pin_set = 0 until then).
+Pin = Annotated[str, Field(pattern=r"^\d{4,6}$")]
+ShirtNumber = Annotated[int, Field(ge=1, le=99)]
+
+
 class Credentials(BaseModel):
     email: str
-    password: str
+    pin: str = Field(max_length=200)
+
+
+class PinChange(BaseModel):
+    current: str = Field(max_length=200)
+    new: Pin
 
 
 class NewUser(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     email: str = Field(min_length=3, max_length=200)
-    password: str = Field(min_length=8, max_length=200)
+    pin: Pin
     role: Role = "player"
+    number: ShirtNumber | None = None
     primary_position: Position | None = None
     secondary_position: Position | None = None
 
@@ -350,8 +378,9 @@ class NewUser(BaseModel):
 class UserPatch(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=80)
     role: Role | None = None
-    password: str | None = Field(None, min_length=8, max_length=200)
+    pin: Pin | None = None
     # sent as null to clear
+    number: ShirtNumber | None = None
     primary_position: Position | None = None
     secondary_position: Position | None = None
 
@@ -392,8 +421,8 @@ def setup(body: NewUser, response: Response):
         if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
             raise HTTPException(409, "Already set up")
         cur = conn.execute(
-            "INSERT INTO users (name, email, password, role, created_at) VALUES (?, ?, ?, 'coach', ?)",
-            (body.name, body.email, hash_password(body.password), now()),
+            "INSERT INTO users (name, email, password, role, created_at, number, pin_set) VALUES (?, ?, ?, 'coach', ?, ?, 1)",
+            (body.name, body.email, hash_password(body.pin), now(), body.number),
         )
     start_session(response, cur.lastrowid)
     return me_by_id(cur.lastrowid)
@@ -432,11 +461,11 @@ def login(body: Credentials, request: Request, response: Response):
     check_throttle(keys)
     with db() as conn:
         row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
-    if not row or not check_password(body.password, row["password"]):
+    if not row or not check_password(body.pin, row["password"]):
         now_ = time.monotonic()
         for key in keys:
             failures[key].append(now_)
-        raise HTTPException(401, "Wrong email or password")
+        raise HTTPException(401, "Wrong email or PIN")
     for key in keys:
         failures.pop(key, None)
     start_session(response, row["id"])
@@ -457,21 +486,47 @@ def me(user: User):
     return user
 
 
+@app.post("/api/me/pin")
+def change_pin(body: PinChange, user: User, kategna_session: Annotated[str | None, Cookie()] = None):
+    """Anyone can change their own PIN, given the current one (or their old password)."""
+    key = f"pin:{user['id']}"
+    check_throttle([key])
+    with db() as conn:
+        row = conn.execute("SELECT password FROM users WHERE id = ?", (user["id"],)).fetchone()
+        if not check_password(body.current, row["password"]):
+            failures[key].append(time.monotonic())
+            raise HTTPException(401, "That isn't your current PIN")
+        conn.execute("UPDATE users SET password = ?, pin_set = 1 WHERE id = ?", (hash_password(body.new), user["id"]))
+        # signed out everywhere else
+        conn.execute("DELETE FROM sessions WHERE user_id = ? AND token != ?", (user["id"], kategna_session or ""))
+    failures.pop(key, None)
+    return me_by_id(user["id"])
+
+
 @app.get("/api/users")
 def list_users(_: User):
     with db() as conn:
         return [user_dict(r) for r in conn.execute("SELECT * FROM users ORDER BY role, name COLLATE NOCASE")]
 
 
+def number_taken(conn: sqlite3.Connection, number: int | None, user_id: int | None = None) -> None:
+    if number is None:
+        return
+    row = conn.execute("SELECT name FROM users WHERE number = ? AND id IS NOT ?", (number, user_id)).fetchone()
+    if row:
+        raise HTTPException(409, f"Number {number} is already {row['name']}'s")
+
+
 @app.post("/api/users", status_code=201)
 def create_user(body: NewUser, _: Coach):
     with db() as conn:
+        number_taken(conn, body.number)
         try:
             cur = conn.execute(
-                "INSERT INTO users (name, email, password, role, created_at, primary_position, secondary_position) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (body.name, body.email, hash_password(body.password), body.role, now(),
-                 body.primary_position, body.secondary_position),
+                "INSERT INTO users (name, email, password, role, created_at, primary_position, secondary_position, number, pin_set) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                (body.name, body.email, hash_password(body.pin), body.role, now(),
+                 body.primary_position, body.secondary_position, body.number),
             )
         except sqlite3.IntegrityError:
             raise HTTPException(409, f"{body.email} already has an account")
@@ -492,8 +547,11 @@ def update_user(user_id: int, body: UserPatch, user: Coach):
         for column in ("primary_position", "secondary_position"):
             if column in body.model_fields_set:
                 conn.execute(f"UPDATE users SET {column} = ? WHERE id = ?", (getattr(body, column), user_id))
-        if body.password is not None:
-            conn.execute("UPDATE users SET password = ? WHERE id = ?", (hash_password(body.password), user_id))
+        if "number" in body.model_fields_set:
+            number_taken(conn, body.number, user_id)
+            conn.execute("UPDATE users SET number = ? WHERE id = ?", (body.number, user_id))
+        if body.pin is not None:
+            conn.execute("UPDATE users SET password = ?, pin_set = 1 WHERE id = ?", (hash_password(body.pin), user_id))
             # a new password logs them out everywhere else
             conn.execute("DELETE FROM sessions WHERE user_id = ? AND user_id != ?", (user_id, user["id"]))
     return me_by_id(user_id)

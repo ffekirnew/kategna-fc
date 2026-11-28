@@ -1,4 +1,4 @@
-import { ChevronDown, UserPlus, X } from "lucide-react";
+import { UserPlus, X } from "lucide-react";
 import { FormEvent, useState } from "react";
 import { POSITIONS, Position, Role, User, api, positionLabel, positionShort } from "./api";
 import { Pitch } from "./Pitch";
@@ -80,6 +80,27 @@ function DepthPitch({ users }: { users: User[] }) {
   );
 }
 
+const surname = (name: string) => {
+  const parts = name.trim().split(/\s+/);
+  return (parts.length > 1 ? parts[parts.length - 1] : parts[0]).toUpperCase();
+};
+const digits = (v: string) => v.replace(/\D/g, "").slice(0, 6);
+const shirtNumber = (v: string) => (v === "" ? null : Math.min(99, Math.max(1, Number(v.replace(/\D/g, "")) || 1)));
+
+// The back of the white home shirt, with the surname and number printed in red.
+export function Shirt({ user }: { user: User }) {
+  const name = surname(user.name);
+  return (
+    <svg className="shirt" viewBox="0 0 100 104" role="img" aria-label={`${user.name}${user.number ? `, number ${user.number}` : ""}`}>
+      <path className="shirt-body" d="M30 6 L40 2 Q50 9 60 2 L70 6 L96 22 L86 42 L76 36 L76 100 L24 100 L24 36 L14 42 L4 22 Z" />
+      <path className="shirt-trim" d="M40 2 Q50 9 60 2" />
+      <path className="shirt-trim" d="M96 22 L86 42 M4 22 L14 42" />
+      <text className="shirt-name" x="50" y="34" textLength={name.length > 8 ? 46 : undefined} lengthAdjust="spacingAndGlyphs">{name}</text>
+      <text className="shirt-number" x="50" y="80">{user.number ?? "–"}</text>
+    </svg>
+  );
+}
+
 export function Squad({ users, me, onChanged, onError }: {
   users: User[];
   me: User;
@@ -89,51 +110,59 @@ export function Squad({ users, me, onChanged, onError }: {
   const isCoach = me.role === "coach";
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<number | null>(null);
-  const groups = [
-    ...POSITIONS.map((p) => ({ title: `${p.label}s`, people: users.filter((u) => u.primary_position === p.id) })),
-    { title: "No position yet", people: users.filter((u) => !u.primary_position) },
-  ].filter((g) => g.people.length);
+  // by shirt number; anyone without one at the end, by name
+  const byNumber = [...users].sort((a, b) => (a.number ?? 1000) - (b.number ?? 1000) || a.name.localeCompare(b.name));
+  const openUser = users.find((u) => u.id === open);
 
   return (
-    <div className="page narrow">
+    <div className="page">
       <div className="page-head">
         <div>
           <h2>Squad</h2>
-          <p className="muted">{users.length} {users.length === 1 ? "person" : "people"}{isCoach ? ". Tap someone to change their positions, role or password." : "."}</p>
+          <p className="muted">{users.length} {users.length === 1 ? "player" : "players"}{isCoach ? ". Tap a shirt to change someone's details." : "."}</p>
         </div>
         {isCoach && <button className="btn primary" onClick={() => setAdding(true)}><UserPlus size={16} />Add someone</button>}
       </div>
-      <DepthPitch users={users} />
-      {groups.map((g) => (
-        <section key={g.title} className="squad-group">
-          <h3>{g.title}</h3>
-          <ul className="squad">
-            {g.people.map((u) => (
-              <Member key={u.id} user={u} me={me} open={open === u.id} onToggle={() => setOpen(open === u.id ? null : u.id)}
-                onChanged={onChanged} onError={onError} />
-            ))}
-          </ul>
+      <div className="squad-layout">
+        <DepthPitch users={users} />
+        <section className="shirts" aria-label="Shirts">
+          {byNumber.map((u) => (
+            <button key={u.id} className="shirt-card" onClick={() => setOpen(u.id)}>
+              <Shirt user={u} />
+              <span className="shirt-who">
+                <strong>{u.name}</strong>
+                <span className="muted">
+                  {u.primary_position ? positionShort(u.primary_position) : "No position"}
+                  {u.secondary_position && ` / ${positionShort(u.secondary_position)}`}
+                  {u.role === "coach" && " · Coach"}
+                </span>
+              </span>
+            </button>
+          ))}
         </section>
-      ))}
-      {adding && <AddPlayer onClose={() => setAdding(false)} onAdded={onChanged} onError={onError} />}
+      </div>
+      {adding && <AddPlayer users={users} onClose={() => setAdding(false)} onAdded={onChanged} onError={onError} />}
+      {openUser && <MemberSheet user={openUser} me={me} onClose={() => setOpen(null)} onChanged={onChanged} onError={onError} />}
     </div>
   );
 }
 
-function AddPlayer({ onClose, onAdded, onError }: { onClose: () => void; onAdded: () => void; onError: (e: unknown) => void }) {
+function AddPlayer({ users, onClose, onAdded, onError }: { users: User[]; onClose: () => void; onAdded: () => void; onError: (e: unknown) => void }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [pin, setPin] = useState("");
+  const [number, setNumber] = useState("");
   const [role, setRole] = useState<Role>("player");
   const [primary, setPrimary] = useState<Position | null>(null);
   const [secondary, setSecondary] = useState<Position | null>(null);
   const [added, setAdded] = useState<string | null>(null);
+  const taken = users.find((u) => number !== "" && u.number === Number(number));
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    api.createUser({ name, email, password, role, primary_position: primary, secondary_position: secondary }).then(() => {
-      setAdded(`Added ${name}. Send them ${email} and the password you set.`);
-      setName(""); setEmail(""); setPassword(""); setRole("player"); setPrimary(null); setSecondary(null);
+    api.createUser({ name, email, pin, role, number: shirtNumber(number), primary_position: primary, secondary_position: secondary }).then(() => {
+      setAdded(`Added ${name}. Send them their email and PIN ${pin}; they can change the PIN under More.`);
+      setName(""); setEmail(""); setPin(""); setNumber(""); setRole("player"); setPrimary(null); setSecondary(null);
       onAdded();
     }).catch(onError);
   };
@@ -145,9 +174,17 @@ function AddPlayer({ onClose, onAdded, onError }: { onClose: () => void; onAdded
           <h3>Add someone</h3>
           <button type="button" className="btn icon ghost" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
-        <label className="field">Name<input value={name} onChange={(e) => setName(e.target.value)} required autoFocus /></label>
+        <label className="field">Full name<input value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="First and last name" /></label>
         <label className="field">Email<input type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
         <div className="form-grid two">
+          <label className="field">Shirt number
+            <input inputMode="numeric" value={number} onChange={(e) => setNumber(e.target.value.replace(/\D/g, "").slice(0, 2))} placeholder="1 to 99" />
+            {taken && <span className="error">{taken.name} has {number}</span>}
+          </label>
+          <label className="field">Starting PIN
+            <input className="pin-input" inputMode="numeric" pattern="\d{4,6}" minLength={4} value={pin} onChange={(e) => setPin(digits(e.target.value))}
+              required placeholder="4 to 6 digits" autoComplete="off" />
+          </label>
           <label className="field">Primary position
             <PositionSelect value={primary} onChange={setPrimary} label="Primary position" />
           </label>
@@ -155,9 +192,6 @@ function AddPlayer({ onClose, onAdded, onError }: { onClose: () => void; onAdded
             <PositionSelect value={secondary} onChange={setSecondary} optional label="Secondary position" />
           </label>
         </div>
-        <label className="field">Starting password
-          <input value={password} onChange={(e) => setPassword(e.target.value)} required minLength={8} placeholder="8+ characters" autoComplete="off" />
-        </label>
         <label className="field">Role
           <select value={role} onChange={(e) => setRole(e.target.value as Role)}>
             <option value="player">Player (view only)</option>
@@ -167,78 +201,83 @@ function AddPlayer({ onClose, onAdded, onError }: { onClose: () => void; onAdded
         {added && <p className="ok">{added}</p>}
         <div className="row end">
           <button type="button" className="btn" onClick={onClose}>Done</button>
-          <button className="btn primary">Add to squad</button>
+          <button className="btn primary" disabled={!!taken}>Add to squad</button>
         </div>
       </form>
     </div>
   );
 }
 
-function Member({ user, me, open, onToggle, onChanged, onError }: {
-  user: User; me: User; open: boolean; onToggle: () => void; onChanged: () => void; onError: (e: unknown) => void;
+function MemberSheet({ user, me, onClose, onChanged, onError }: {
+  user: User; me: User; onClose: () => void; onChanged: () => void; onError: (e: unknown) => void;
 }) {
-  const [resetting, setResetting] = useState(false);
-  const [password, setPassword] = useState("");
   const isCoach = me.role === "coach";
   const self = user.id === me.id;
+  const [name, setName] = useState(user.name);
+  const [number, setNumber] = useState(user.number ? String(user.number) : "");
+  const [pin, setPin] = useState("");
+  const [note, setNote] = useState<string | null>(null);
 
-  const patch = (b: Parameters<typeof api.updateUser>[1]) => api.updateUser(user.id, b).then(onChanged).catch(onError);
-  const unlink = () => api.telegramUnlink(user.id).then(onChanged).catch(onError);
-  const reset = (e: FormEvent) => {
-    e.preventDefault();
-    api.updateUser(user.id, { password }).then(() => { setResetting(false); setPassword(""); }).catch(onError);
-  };
+  const patch = (b: Parameters<typeof api.updateUser>[1], done?: string) =>
+    api.updateUser(user.id, b).then(() => { onChanged(); if (done) setNote(done); }).catch(onError);
 
   return (
-    <li className={`member ${open ? "open" : ""}`}>
-      <button className="member-row" onClick={isCoach ? onToggle : undefined} disabled={!isCoach} aria-expanded={isCoach ? open : undefined}>
-        <span className="avatar">{user.name.slice(0, 1).toUpperCase()}</span>
-        <span className="who">
-          <strong>{user.name}{self && <span className="muted"> (you)</span>}</strong>
-          <span className="muted">
-            {user.primary_position ? positionLabel(user.primary_position) : "No position"}
-            {user.secondary_position && ` · also ${positionLabel(user.secondary_position).toLowerCase()}`}
-          </span>
-        </span>
-        {user.telegram && <span className="tg" title="Signs in through Telegram">Telegram</span>}
-        {user.role === "coach" && <span className="role coach">Coach</span>}
-        {isCoach && <ChevronDown size={18} className="member-chevron" />}
-      </button>
-
-      {isCoach && open && (
-        <div className="member-panel">
-          <div className="form-grid two">
-            <label className="field">Primary position
-              <PositionSelect value={user.primary_position} onChange={(p) => patch({ primary_position: p })} label="Primary position" />
-            </label>
-            <label className="field">Secondary position
-              <PositionSelect value={user.secondary_position} onChange={(p) => patch({ secondary_position: p })} optional label="Secondary position" />
-            </label>
-            {!self && (
-              <label className="field">Role
-                <select value={user.role} onChange={(e) => patch({ role: e.target.value as Role })}>
-                  <option value="player">Player (view only)</option>
-                  <option value="coach">Coach (can edit)</option>
-                </select>
-              </label>
-            )}
-          </div>
-          <span className="muted small">{user.email}</span>
-          {resetting ? (
-            <form className="row" onSubmit={reset}>
-              <input value={password} onChange={(e) => setPassword(e.target.value)} placeholder="New password" minLength={8} required autoFocus autoComplete="off" />
-              <button className="btn primary">Set</button>
-              <button type="button" className="btn ghost" onClick={() => setResetting(false)}>Cancel</button>
-            </form>
-          ) : (
-            <div className="row">
-              <button className="btn" onClick={() => setResetting(true)}>{self ? "Change password" : "Reset password"}</button>
-              {user.telegram && <button className="btn" onClick={unlink}>Unlink Telegram</button>}
-              {!self && <ConfirmButton label="Remove" confirm="Tap again to remove" onConfirm={() => api.deleteUser(user.id).then(onChanged).catch(onError)} />}
-            </div>
-          )}
+    <div className="sheet-backdrop" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="sheet member-sheet" role="dialog" aria-label={user.name}>
+        <div className="sheet-head">
+          <h3>{user.name}{self && <span className="muted"> (you)</span>}</h3>
+          <button type="button" className="btn icon ghost" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
-      )}
-    </li>
+        <div className="member-top">
+          <Shirt user={{ ...user, name, number: shirtNumber(number) }} />
+          <div className="member-facts">
+            <span>{user.primary_position ? positionLabel(user.primary_position) : "No position yet"}</span>
+            {user.secondary_position && <span className="muted">Also {positionLabel(user.secondary_position).toLowerCase()}</span>}
+            <span className="muted">{user.role === "coach" ? "Coach" : "Player"}{user.telegram ? " · on Telegram" : ""}</span>
+            {isCoach && <span className="muted small">{user.email}</span>}
+          </div>
+        </div>
+        {isCoach && (
+          <>
+            <div className="form-grid two">
+              <label className="field">Full name
+                <input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== user.name && patch({ name: name.trim() })} />
+              </label>
+              <label className="field">Shirt number
+                <input inputMode="numeric" value={number} placeholder="None" onChange={(e) => setNumber(e.target.value.replace(/\D/g, "").slice(0, 2))}
+                  onBlur={() => shirtNumber(number) !== user.number && patch({ number: shirtNumber(number) })} />
+              </label>
+              <label className="field">Primary position
+                <PositionSelect value={user.primary_position} onChange={(p) => patch({ primary_position: p })} label="Primary position" />
+              </label>
+              <label className="field">Secondary position
+                <PositionSelect value={user.secondary_position} onChange={(p) => patch({ secondary_position: p })} optional label="Secondary position" />
+              </label>
+              {!self && (
+                <label className="field">Role
+                  <select value={user.role} onChange={(e) => patch({ role: e.target.value as Role })}>
+                    <option value="player">Player (view only)</option>
+                    <option value="coach">Coach (can edit)</option>
+                  </select>
+                </label>
+              )}
+              {!self && (
+                <label className="field">Reset PIN
+                  <span className="row">
+                    <input className="pin-input" inputMode="numeric" value={pin} onChange={(e) => setPin(digits(e.target.value))} placeholder="New PIN" autoComplete="off" />
+                    <button type="button" className="btn" disabled={pin.length < 4} onClick={() => patch({ pin }, `${user.name}'s PIN is now ${pin}. They're logged out everywhere else.`).then(() => setPin(""))}>Set</button>
+                  </span>
+                </label>
+              )}
+            </div>
+            {note && <p className="ok">{note}</p>}
+            <div className="row">
+              {user.telegram && <button className="btn" onClick={() => api.telegramUnlink(user.id).then(onChanged).catch(onError)}>Unlink Telegram</button>}
+              {!self && <ConfirmButton label="Remove from squad" confirm="Tap again to remove" onConfirm={() => api.deleteUser(user.id).then(() => { onChanged(); onClose(); }).catch(onError)} />}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

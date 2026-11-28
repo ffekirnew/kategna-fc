@@ -275,7 +275,7 @@ function Game({ lineup, formations, tactics, users, league, isCoach, onOpenTacti
                 <span className="plan-letter" aria-label={`Tactic ${String.fromCharCode(65 + i)}`}>{String.fromCharCode(65 + i)}</span>
                 <button className="tactic-preview" onClick={() => onOpenTactic(t.id)}>
                   <div className="tp-pitch">
-                    <Pitch small tokens={frame.positions.map((p, k) => ({ ...p, label: t.data.labels[k], keeper: k === 0 }))} arrows={frame.arrows} opponents={frame.opponents} />
+                    <Pitch small tokens={frame.positions.map((p, k) => ({ ...p, label: t.data.labels[k], keeper: k === 0 }))} arrows={frame.arrows} opponents={frame.opponents} ball={frame.ball} />
                   </div>
                   <div className="tp-text">
                     <strong>{t.name}</strong>

@@ -90,7 +90,7 @@ export function Tactics({ tactics, formations, isCoach, openId, onOpen, onChange
           {tactics.map((t) => (
             <article key={t.id} className="card formation clickable" onClick={() => onOpen(t.id)}>
               <Pitch small tokens={t.data.attack.frames[0].positions.map((p, i) => ({ ...p, label: t.data.labels[i], keeper: i === 0 }))}
-                arrows={t.data.attack.frames[0].arrows} opponents={t.data.attack.frames[0].opponents} />
+                arrows={t.data.attack.frames[0].arrows} opponents={t.data.attack.frames[0].opponents} ball={t.data.attack.frames[0].ball} />
               <h3>{t.name}</h3>
               <p className="muted">
                 {formationName(t.data.formation_id) ?? "Custom"} · {t.data.attack.frames.length + t.data.defence.frames.length} steps
@@ -148,7 +148,7 @@ function Board({ id, name: initialName, data: initial, editable, onClose, onSave
   const setCurrent = (f: Frame) => setFrames(frames.map((x, i) => (i === frame ? f : x)));
 
   const addFrame = () => {
-    setFrames([...frames.slice(0, frame + 1), { positions: clone(current.positions), arrows: [], opponents: clone(current.opponents ?? []) }, ...frames.slice(frame + 1)]);
+    setFrames([...frames.slice(0, frame + 1), { positions: clone(current.positions), arrows: [], opponents: clone(current.opponents ?? []), ball: current.ball ? { ...current.ball } : null }, ...frames.slice(frame + 1)]);
     setFrame(frame + 1);
   };
   const removeFrame = () => {
@@ -207,6 +207,8 @@ function Board({ id, name: initialName, data: initial, editable, onClose, onSave
             onMoveOpponent={(i, p) => setCurrent({ ...current, opponents: (current.opponents ?? []).map((q, j) => (j === i ? p : q)) })}
             onAddOpponent={(p) => (current.opponents ?? []).length < 6 && setCurrent({ ...current, opponents: [...(current.opponents ?? []), p] })}
             onRemoveOpponent={(i) => setCurrent({ ...current, opponents: (current.opponents ?? []).filter((_, j) => j !== i) })}
+            ball={current.ball}
+            onBall={(p) => setCurrent({ ...current, ball: p })}
           />
           <div className="frames">
             <button className="btn icon" onClick={play} disabled={frames.length < 2} title={playing ? "Pause" : "Play the steps"}>
@@ -229,6 +231,7 @@ function Board({ id, name: initialName, data: initial, editable, onClose, onSave
                 { id: "run", label: <><MoveUpRight size={15} />Run</> },
                 { id: "pass", label: <><ArrowUpRight size={15} />Pass</> },
                 { id: "opponent", label: <><span className="opp-swatch" />Opponent</> },
+                { id: "ball", label: <><span className="ball-swatch" />Ball</> },
               ]} />
               <button className="btn ghost" disabled={current.arrows.length === 0} onClick={() => setCurrent({ ...current, arrows: [] })}>
                 Clear arrows
@@ -243,6 +246,7 @@ function Board({ id, name: initialName, data: initial, editable, onClose, onSave
             {editable
               ? tool === "move" ? "Drag players and opponents. Add a step to show what happens next, then press play."
                 : tool === "opponent" ? `Tap the pitch to place an opponent (${(current.opponents ?? []).length} of 6). Tap one to remove it.`
+                : tool === "ball" ? (current.ball ? "Tap anywhere to move the ball, or tap the ball to take it off." : "Tap where the ball is in this step.")
                 : "Drag on the pitch to draw an arrow. Tap an arrow to remove it."
               : "Press play to watch the steps."}
           </p>

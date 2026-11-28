@@ -2,10 +2,13 @@ import { FormEvent, useState } from "react";
 import { User, api } from "./api";
 
 // The login form, or, while there are no accounts yet, the form that creates the first coach.
+// Accounts sign in with an email and a PIN of 4 to 6 digits; an account from before PINs
+// can still use its old password, through "Use my old password".
 export function Login({ setup, telegram, onDone }: { setup: boolean; telegram: boolean; onDone: (u: User) => void }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [pin, setPin] = useState("");
+  const [oldPassword, setOldPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -14,7 +17,7 @@ export function Login({ setup, telegram, onDone }: { setup: boolean; telegram: b
     setBusy(true);
     setError(null);
     try {
-      onDone(setup ? await api.setup({ name, email, password }) : await api.login(email, password));
+      onDone(setup ? await api.setup({ name, email, pin }) : await api.login(email, pin));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -31,8 +34,8 @@ export function Login({ setup, telegram, onDone }: { setup: boolean; telegram: b
           {setup
             ? "Create the first coach account."
             : telegram
-              ? "Log in once with the email and password your coach gave you. After that, Telegram signs you in."
-              : "Log in to see this week's lineup and tactics."}
+              ? "Log in once with your email and the PIN your coach gave you. After that, Telegram signs you in."
+              : "Log in with your email and PIN."}
         </p>
         {setup && (
           <label className="field">Your name
@@ -40,14 +43,26 @@ export function Login({ setup, telegram, onDone }: { setup: boolean; telegram: b
           </label>
         )}
         <label className="field">Email
-          <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus={!setup} autoComplete="email" />
+          <input type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus={!setup} autoComplete="email" />
         </label>
-        <label className="field">Password
-          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required
-            minLength={setup ? 8 : undefined} autoComplete={setup ? "new-password" : "current-password"} />
-        </label>
+        {oldPassword ? (
+          <label className="field">Old password
+            <input type="password" value={pin} onChange={(e) => setPin(e.target.value)} required autoComplete="current-password" />
+          </label>
+        ) : (
+          <label className="field">PIN
+            <input className="pin-input" type="password" inputMode="numeric" pattern="\d{4,6}" maxLength={6} minLength={4}
+              value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))} required
+              autoComplete={setup ? "new-password" : "current-password"} placeholder="4 to 6 digits" />
+          </label>
+        )}
         {error && <p className="error">{error}</p>}
         <button className="btn primary wide" disabled={busy}>{setup ? "Create coach account" : "Log in"}</button>
+        {!setup && (
+          <button type="button" className="btn ghost small" onClick={() => { setOldPassword(!oldPassword); setPin(""); }}>
+            {oldPassword ? "Use a PIN" : "Had a password before PINs? Use it once"}
+          </button>
+        )}
       </form>
     </div>
   );

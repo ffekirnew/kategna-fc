@@ -13,13 +13,16 @@ export const positionShort = (p: Position | null) => POSITIONS.find((x) => x.id 
 export interface User {
   id: number; name: string; email: string; role: Role; telegram: boolean;
   primary_position: Position | null; secondary_position: Position | null;
+  number: number | null;
+  // false for an account still on its old password, which should set a PIN
+  has_pin: boolean;
 }
 
 // Pitch coordinates are percentages: x left to right, y from their goal (0) to ours (100).
 export interface Point { x: number; y: number }
 export interface Slot extends Point { label: string }
 export interface Arrow { x1: number; y1: number; x2: number; y2: number; kind: "run" | "pass" }
-export interface Frame { positions: Point[]; arrows: Arrow[]; opponents?: Point[] }
+export interface Frame { positions: Point[]; arrows: Arrow[]; opponents?: Point[]; ball?: Point | null }
 export interface Phase { frames: Frame[] }
 
 export interface FormationData { description: string; slots: Slot[] }
@@ -97,14 +100,15 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export const api = {
   setupNeeded: () => request<{ needed: boolean }>("GET", "/setup"),
-  setup: (b: { name: string; email: string; password: string }) => request<User>("POST", "/setup", b),
-  login: (email: string, password: string) => request<User>("POST", "/login", { email, password }),
+  setup: (b: { name: string; email: string; pin: string }) => request<User>("POST", "/setup", b),
+  login: (email: string, pin: string) => request<User>("POST", "/login", { email, pin }),
+  changePin: (current: string, pin: string) => request<User>("POST", "/me/pin", { current, new: pin }),
   logout: () => request<void>("POST", "/logout"),
   me: () => request<User>("GET", "/me"),
   users: () => request<User[]>("GET", "/users"),
-  createUser: (b: { name: string; email: string; password: string; role: Role; primary_position: Position | null; secondary_position: Position | null }) =>
+  createUser: (b: { name: string; email: string; pin: string; role: Role; number: number | null; primary_position: Position | null; secondary_position: Position | null }) =>
     request<User>("POST", "/users", b),
-  updateUser: (id: number, b: { name?: string; role?: Role; password?: string; primary_position?: Position | null; secondary_position?: Position | null }) =>
+  updateUser: (id: number, b: { name?: string; role?: Role; pin?: string; number?: number | null; primary_position?: Position | null; secondary_position?: Position | null }) =>
     request<User>("PATCH", `/users/${id}`, b),
   videoInfo: (url: string) => request<{ title: string; channel: string }>("GET", `/video-info?url=${encodeURIComponent(url)}`),
   deleteUser: (id: number) => request<void>("DELETE", `/users/${id}`),

@@ -205,3 +205,13 @@ OPPONENTS = {
         "defence": [[(50, 9), (40, 36), (60, 36), (28, 56), (72, 56), (50, 66)]],
     },
 }
+
+
+# Where the ball is in each step of the starter tactics: at the feet of whoever has it.
+BALL = {
+    "Build from the back": {"attack": [(50, 87), (26, 66), (50, 30)], "defence": [(50, 43)]},
+    "High press": {"attack": [(50, 70)], "defence": [(50, 12), (74, 19)]},
+    "Mid block and counter": {"attack": [(48, 58), (42, 36)], "defence": [(36, 33), (22, 51)]},
+    "Kick-off routine": {"attack": [(50, 50), (32, 68), (30, 26)], "defence": [(50, 50)]},
+    "Protect a lead": {"attack": [(50, 76)], "defence": [(40, 39)]},
+}

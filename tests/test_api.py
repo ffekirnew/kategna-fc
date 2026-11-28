@@ -2,7 +2,7 @@
 
 
 def setup_coach(client):
-    r = client.post("/api/setup", json={"name": "Coach", "email": "coach@example.com", "password": "password1"})
+    r = client.post("/api/setup", json={"name": "Coach", "email": "coach@example.com", "pin": "123456"})
     assert r.status_code == 200
     return r.json()
 
@@ -11,7 +11,7 @@ def test_setup_only_once(client):
     assert client.get("/api/setup").json() == {"needed": True}
     assert setup_coach(client)["role"] == "coach"
     assert client.get("/api/setup").json() == {"needed": False}
-    r = client.post("/api/setup", json={"name": "X", "email": "x@example.com", "password": "password1"})
+    r = client.post("/api/setup", json={"name": "X", "email": "x@example.com", "pin": "123456"})
     assert r.status_code == 409
 
 
@@ -28,16 +28,16 @@ def test_default_formations(client):
 
 def test_players_can_view_but_not_edit(client):
     setup_coach(client)
-    r = client.post("/api/users", json={"name": "Abebe", "email": "abebe@example.com", "password": "password2"})
+    r = client.post("/api/users", json={"name": "Abebe", "email": "abebe@example.com", "pin": "234567"})
     assert r.status_code == 201
     client.post("/api/logout")
 
-    assert client.post("/api/login", json={"email": "abebe@example.com", "password": "nope"}).status_code == 401
-    assert client.post("/api/login", json={"email": "ABEBE@example.com", "password": "password2"}).json()["role"] == "player"
+    assert client.post("/api/login", json={"email": "abebe@example.com", "pin": "000000"}).status_code == 401
+    assert client.post("/api/login", json={"email": "ABEBE@example.com", "pin": "234567"}).json()["role"] == "player"
     assert len(client.get("/api/formations").json()) == 5
     formation = client.get("/api/formations").json()[0]
     assert client.put(f"/api/formations/{formation['id']}", json=formation).status_code == 403
-    assert client.post("/api/users", json={"name": "X", "email": "x@example.com", "password": "password3"}).status_code == 403
+    assert client.post("/api/users", json={"name": "X", "email": "x@example.com", "pin": "345678"}).status_code == 403
 
 
 def test_lineup_round_trip_and_validation(client):
@@ -73,12 +73,12 @@ def test_login_is_throttled(client):
     client.post("/api/logout")
     server.failures.clear()
     for _ in range(server.LOGIN_LIMIT):
-        assert client.post("/api/login", json={"email": "coach@example.com", "password": "wrong"}).status_code == 401
+        assert client.post("/api/login", json={"email": "coach@example.com", "pin": "000000"}).status_code == 401
     # even the right password waits once the limit is hit
-    r = client.post("/api/login", json={"email": "coach@example.com", "password": "password1"})
+    r = client.post("/api/login", json={"email": "coach@example.com", "pin": "123456"})
     assert r.status_code == 429
     server.failures.clear()
-    assert client.post("/api/login", json={"email": "coach@example.com", "password": "password1"}).status_code == 200
+    assert client.post("/api/login", json={"email": "coach@example.com", "pin": "123456"}).status_code == 200
 
 
 def signed_init_data(token: str, user_id: int, age: int = 0) -> str:
@@ -110,7 +110,7 @@ def test_telegram_link_and_login(client, monkeypatch):
     assert client.post("/api/telegram/login", json={"init_data": data}).status_code == 404
 
     # log in once with email and password, then link
-    client.post("/api/login", json={"email": "coach@example.com", "password": "password1"})
+    client.post("/api/login", json={"email": "coach@example.com", "pin": "123456"})
     assert client.post("/api/telegram/link", json={"init_data": data}).json()["telegram"] is True
 
     # from now on Telegram alone logs in
@@ -155,7 +155,7 @@ def test_starter_tactics_are_added_once(client):
 def test_positions_on_accounts(client):
     setup_coach(client)
     r = client.post("/api/users", json={
-        "name": "Abel", "email": "abel@example.com", "password": "password2",
+        "name": "Abel", "email": "abel@example.com", "pin": "234567",
         "primary_position": "striker", "secondary_position": "winger",
     })
     assert r.status_code == 201
@@ -165,7 +165,7 @@ def test_positions_on_accounts(client):
     r = client.patch(f"/api/users/{abel['id']}", json={"secondary_position": None})
     assert (r.json()["primary_position"], r.json()["secondary_position"]) == ("striker", None)
     assert client.post("/api/users", json={
-        "name": "X", "email": "x@example.com", "password": "password3", "primary_position": "libero",
+        "name": "X", "email": "x@example.com", "pin": "345678", "primary_position": "libero",
     }).status_code == 422
 
 
@@ -264,3 +264,41 @@ def test_opponents_reach_existing_starter_tactics_once(client):
     press = next(t for t in client.get("/api/tactics").json() if t["name"] == "High press")
     assert press["data"]["attack"]["frames"][0]["opponents"] == [{"x": 10.0, "y": 10.0}]
     assert len(press["data"]["defence"]["frames"][0]["opponents"]) == 6
+
+
+def test_pins_numbers_and_changing_your_own_pin(client):
+    setup_coach(client)
+    r = client.post("/api/users", json={"name": "Abel Tesfaye", "email": "abel@example.com", "pin": "4321", "number": 9})
+    assert r.status_code == 201 and r.json()["number"] == 9 and r.json()["has_pin"]
+    # a PIN is 4 to 6 digits; a shirt number is 1 to 99 and belongs to one player
+    assert client.post("/api/users", json={"name": "X", "email": "x@example.com", "pin": "12ab"}).status_code == 422
+    assert client.post("/api/users", json={"name": "X", "email": "x@example.com", "pin": "1234", "number": 100}).status_code == 422
+    assert client.post("/api/users", json={"name": "X", "email": "x@example.com", "pin": "1234", "number": 9}).status_code == 409
+    client.post("/api/logout")
+    assert client.post("/api/login", json={"email": "abel@example.com", "pin": "4321"}).status_code == 200
+    assert client.post("/api/me/pin", json={"current": "0000", "new": "8642"}).status_code == 401
+    assert client.post("/api/me/pin", json={"current": "4321", "new": "8642"}).status_code == 200
+    client.post("/api/logout")
+    assert client.post("/api/login", json={"email": "abel@example.com", "pin": "4321"}).status_code == 401
+    assert client.post("/api/login", json={"email": "abel@example.com", "pin": "8642"}).status_code == 200
+
+
+def test_an_old_password_still_works_until_a_pin_is_set(client):
+    """Accounts from before PINs keep their password, typed in the PIN field."""
+    import sqlite3
+    from kategna import server
+
+    setup_coach(client)
+    conn = sqlite3.connect(server.DB_PATH)
+    conn.execute("UPDATE users SET password = ?, pin_set = 0", (server.hash_password("an old password"),))
+    conn.commit()
+    client.post("/api/logout")
+    me = client.post("/api/login", json={"email": "coach@example.com", "pin": "an old password"}).json()
+    assert me["has_pin"] is False
+    assert client.post("/api/me/pin", json={"current": "an old password", "new": "5555"}).json()["has_pin"] is True
+
+
+def test_tactic_steps_have_a_ball(client):
+    setup_coach(client)
+    kickoff = next(t for t in client.get("/api/tactics").json() if t["name"] == "Kick-off routine")
+    assert kickoff["data"]["attack"]["frames"][0]["ball"] == {"x": 50.0, "y": 50.0}

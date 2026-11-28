@@ -1,10 +1,11 @@
-import { BookOpen, Download, Ellipsis, House, LayoutGrid, LogOut, LucideIcon, Route, Shirt, SquarePlay, Users, X } from "lucide-react";
+import { BookOpen, Download, KeyRound, Ellipsis, House, LayoutGrid, LogOut, LucideIcon, Route, Shirt, SquarePlay, Users, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ApiError, Formation, LeagueInfo, Lineup, Resource, Tactic, User, api } from "./api";
 import { Formations } from "./Formations";
 import { Login } from "./Login";
 import { Home } from "./Home";
 import { Matchday } from "./Matchday";
+import { PinSheet } from "./PinSheet";
 import { Resources } from "./Resources";
 import { Rules } from "./Rules";
 import { Squad } from "./Squad";
@@ -53,10 +54,10 @@ export function App() {
 
   if (me === undefined) return null;
   if (me === null) return <Login setup={setupNeeded} telegram={inTelegram} onDone={(u) => { setSetupNeeded(false); signedIn(u); }} />;
-  return <Club me={me} onLogout={() => api.logout().finally(() => setMe(null))} />;
+  return <Club me={me} onMe={setMe} onLogout={() => api.logout().finally(() => setMe(null))} />;
 }
 
-function Club({ me, onLogout }: { me: User; onLogout: () => void }) {
+function Club({ me, onMe, onLogout }: { me: User; onMe: (u: User) => void; onLogout: () => void }) {
   const [view, setView] = useState<View>("home");
   const [league, setLeague] = useState<LeagueInfo | null>(null);
   const [users, setUsers] = useState<User[]>([]);
@@ -65,6 +66,7 @@ function Club({ me, onLogout }: { me: User; onLogout: () => void }) {
   const [lineups, setLineups] = useState<Lineup[]>([]);
   const [resources, setResources] = useState<Resource[]>([]);
   const [more, setMore] = useState(false);
+  const [pinSheet, setPinSheet] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [tacticId, setTacticId] = useState<number | "new" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -114,7 +116,13 @@ function Club({ me, onLogout }: { me: User; onLogout: () => void }) {
 
       <main key={view} className={view === "home" ? "full" : ""}>
         {!loaded ? null : view === "home" ? (
-          <Home league={league} lineups={lineups} formations={formations} users={users} isCoach={isCoach}
+          <Home
+            nudge={!me.has_pin && (
+              <button className="pin-nudge" onClick={() => setPinSheet(true)}>
+                <KeyRound size={18} /><span><strong>Set your PIN.</strong> Logging in now uses a 4 to 6 digit PIN instead of a password.</span>
+              </button>
+            )}
+            league={league} lineups={lineups} formations={formations} users={users} isCoach={isCoach}
             onOpenLineup={() => go("matchday")} onLeague={setLeague} onError={onError} />
         ) : view === "rules" ? (
           <Rules />
@@ -156,11 +164,16 @@ function Club({ me, onLogout }: { me: User; onLogout: () => void }) {
                 <v.icon size={20} /><span>{v.label}</span>
               </button>
             ))}
+            <button className="more-item" onClick={() => { setMore(false); setPinSheet(true); }}>
+              <KeyRound size={20} /><span>{me.has_pin ? "Change my PIN" : "Set your PIN"}</span>
+            </button>
             <a className="more-item" href="/kategna-brand-kit.zip" download><Download size={20} /><span>Brand kit (zip)</span></a>
             <button className="more-item danger" onClick={onLogout}><LogOut size={20} /><span>Log out</span></button>
           </div>
         </div>
       )}
+
+      {pinSheet && <PinSheet me={me} onClose={() => setPinSheet(false)} onChanged={(u) => { onMe(u); load(); }} />}
 
       {error && (
         <div className="toast" role="alert">

@@ -600,7 +600,55 @@ a.more-item { text-decoration: none; }
 .inline-icon { vertical-align: -2px; color: var(--accent); }
 .install-close { position: absolute; top: 8px; right: 8px; }
 
+
+/* the ball: white with a black panel, above everyone */
+.ball circle { fill: #fff; stroke: #1b1515; stroke-width: 0.35; }
+.ball path { fill: #1b1515; }
+.pitch.editable.tool-move .ball { cursor: grab; }
+.ball.removable { cursor: pointer; }
+.pitch.editable.tool-ball { cursor: crosshair; }
+.ball-swatch { width: 11px; height: 11px; border-radius: 50%; display: inline-block; background: radial-gradient(circle, #1b1515 0 28%, #fff 30%); box-shadow: 0 0 0 1px #1b1515; }
+
+.toolbar .segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.toolbar .segmented button { flex: none; }
+
+
+.pin-input { letter-spacing: 0.4em; font-variant-numeric: tabular-nums; }
+.pin-nudge {
+  display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; cursor: pointer;
+  background: #fff5d9; color: #5a3d00; border: 1px solid #f0d58a; border-radius: 14px; padding: 12px 14px; margin-bottom: 14px; font-size: 14px;
+}
+
+
+/* --- squad: depth pitch beside the shirts ---------------------------------------------------- */
+
+.squad-layout { display: grid; grid-template-columns: minmax(280px, 400px) 1fr; gap: 28px; align-items: start; }
+.squad-layout .depth { position: sticky; top: 16px; margin: 0; }
+.shirts { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 12px; }
+.shirt-card {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 8px 10px; cursor: pointer; color: inherit;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 16px; text-align: center; min-width: 0;
+  transition: transform 0.15s, border-color 0.15s;
+}
+.shirt-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+.shirt-card:active { transform: scale(0.97); }
+.shirt { width: 100%; max-width: 104px; height: auto; display: block; filter: drop-shadow(0 3px 6px rgb(30 10 8 / 0.14)); }
+.shirt-body { fill: #ffffff; stroke: #d9d2c8; stroke-width: 1.2; stroke-linejoin: round; }
+.shirt-trim { fill: none; stroke: #c22d25; stroke-width: 3; stroke-linecap: round; }
+.shirt-name { font: 800 10.5px "Familjen Grotesk", sans-serif; letter-spacing: 0.06em; fill: #c22d25; text-anchor: middle; }
+.shirt-number { font: 800 40px "Familjen Grotesk", sans-serif; fill: #c22d25; text-anchor: middle; }
+.shirt-who { display: flex; flex-direction: column; gap: 1px; min-width: 0; width: 100%; line-height: 1.25; }
+.shirt-who strong { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shirt-who .muted { font-size: 11.5px; }
+.member-top { display: flex; align-items: center; gap: 16px; }
+.member-top .shirt { width: 92px; flex: none; }
+.member-facts { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.member-facts > span:first-child { font-weight: 700; font-size: 16px; }
+
 @media (max-width: 760px) {
+  .squad-layout { grid-template-columns: 1fr; gap: 22px; }
+  .squad-layout .depth { position: static; }
+  .shirts { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
   /* phones: a compact header with the page name, and the tab bar along the bottom */
   /* no header on phones: the tab bar shows where you are, and More holds the account */
   header.top { display: none; }

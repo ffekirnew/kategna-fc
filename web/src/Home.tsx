@@ -1,5 +1,5 @@
 import { ArrowRight, CalendarPlus, MapPin, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { Formation, LeagueInfo, LeagueMatch, LeagueRow, Lineup, User, api } from "./api";
 import { Pitch } from "./Pitch";
 import { InstallCard } from "./install";
@@ -69,7 +69,9 @@ function Form({ results, team }: { results: LeagueMatch[]; team: string }) {
   );
 }
 
-export function Home({ league, lineups, formations, users, isCoach, onOpenLineup, onLeague, onError }: {
+export function Home({ nudge, league, lineups, formations, users, isCoach, onOpenLineup, onLeague, onError }: {
+  // a prompt shown under the hero, e.g. to set a PIN
+  nudge?: ReactNode;
   league: LeagueInfo | null;
   lineups: Lineup[];
   formations: Formation[];
@@ -162,7 +164,7 @@ export function Home({ league, lineups, formations, users, isCoach, onOpenLineup
         </div>
       </section>
 
-      <div className="md-install"><InstallCard /></div>
+      <div className="md-install">{nudge}<InstallCard /></div>
 
       <div className="md-grid">
         <section className="md-card md-lineup">
