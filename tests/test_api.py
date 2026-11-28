@@ -302,3 +302,17 @@ def test_tactic_steps_have_a_ball(client):
     setup_coach(client)
     kickoff = next(t for t in client.get("/api/tactics").json() if t["name"] == "Kick-off routine")
     assert kickoff["data"]["attack"]["frames"][0]["ball"] == {"x": 50.0, "y": 50.0}
+
+
+def test_goals_assists_and_joined_dates(client):
+    coach = setup_coach(client)
+    formation = client.get("/api/formations").json()[0]
+    me = str(coach["id"])
+    game = {"formation_id": formation["id"], "starters": [None] * 6, "goals": {me: 2, "999": 0}, "assists": {me: 1}}
+    r = client.post("/api/lineups", json={"name": "2026-11-26", "data": game})
+    assert r.json()["data"]["goals"] == {me: 2} and r.json()["data"]["assists"] == {me: 1}
+    assert client.post("/api/lineups", json={"name": "2026-11-19", "data": {**game, "goals": {me: -1}}}).status_code == 422
+    r = client.patch(f"/api/users/{coach['id']}", json={"joined_on": "2024-03"})
+    assert r.json()["joined_on"] == "2024-03"
+    assert client.patch(f"/api/users/{coach['id']}", json={"joined_on": "2024-13"}).status_code == 422
+    assert client.patch(f"/api/users/{coach['id']}", json={"joined_on": None}).json()["joined_on"] is None

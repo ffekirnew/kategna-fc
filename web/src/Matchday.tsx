@@ -27,56 +27,9 @@ function slotPosition(label: string): Position {
 
 const UK_TIME = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
 
-export function Matchday({ lineups, formations, tactics, users, league, isCoach, onOpenTactic, onChanged, onError }: {
-  lineups: Lineup[];
-  formations: Formation[];
-  tactics: Tactic[];
-  users: User[];
-  league: LeagueInfo | null;
-  isCoach: boolean;
-  onOpenTactic: (id: number) => void;
-  onChanged: () => void;
-  onError: (e: unknown) => void;
-}) {
-  const thursday = nextThursday();
-  // Open this Thursday's game if it's planned, else the next one, else the most recent.
-  const [openId, setOpenId] = useState<number | null>(null);
-  useEffect(() => {
-    if (openId !== null && lineups.some((l) => l.id === openId)) return;
-    setOpenId((lineups.find((l) => l.name === thursday) ?? [...lineups].reverse().find((l) => l.name >= thursday) ?? lineups[0])?.id ?? null);
-  }, [lineups]);
-
-  const create = (date: string) => {
-    const f = formations.find((x) => x.name === "2-2-1") ?? formations[0];
-    const data: LineupData = { formation_id: f.id, tactic_ids: [], starters: Array(6).fill(null), bench: [], notes: "", availability: {} };
-    api.create("lineup", date, data).then((l) => { onChanged(); setOpenId(l.id); }).catch(onError);
-  };
-
-  const open = lineups.find((l) => l.id === openId);
-  const hasThursday = lineups.some((l) => l.name === thursday);
-
-  return (
-    <div className="page matchday-page">
-      <PageHead title="Matchday" subtitle="Who's available, the lineup and the plan for the game."
-        action={isCoach && !hasThursday && (
-          <button className="btn primary" onClick={() => create(thursday)} title={`Plan ${longDate(thursday)}`}><CalendarPlus size={16} />Plan Thu</button>
-        )}
-        extra={lineups.length > 1 && (
-          <select className="game-select" value={openId ?? ""} onChange={(e) => setOpenId(Number(e.target.value))} aria-label="Game">
-            {lineups.map((l) => <option key={l.id} value={l.id}>{longDate(l.name)}{l.name === thursday ? " (this Thursday)" : ""}</option>)}
-          </select>
-        )} />
-      {open ? (
-        <Game key={open.id} lineup={open} formations={formations} tactics={tactics} users={users} league={league}
-          isCoach={isCoach} onOpenTactic={onOpenTactic} onChanged={onChanged} onError={onError} />
-      ) : (
-        <Empty>{isCoach ? "Nothing planned yet. Plan this Thursday's game to start." : "Your coach hasn't planned the next game yet."}</Empty>
-      )}
-    </div>
-  );
-}
-
-function Game({ lineup, formations, tactics, users, league, isCoach, onOpenTactic, onChanged, onError }: {
+// The planner for one game: availability, lineup, tactics and notes. The Season page opens it
+// for games still to come.
+export function Game({ lineup, formations, tactics, users, league, isCoach, onOpenTactic, onChanged, onError }: {
   lineup: Lineup;
   formations: Formation[];
   tactics: Tactic[];

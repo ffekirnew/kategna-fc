@@ -77,7 +77,7 @@ export function Home({ nudge, league, lineups, formations, users, isCoach, onOpe
   formations: Formation[];
   users: User[];
   isCoach: boolean;
-  onOpenLineup: () => void;
+  onOpenLineup: (date: string | null) => void;
   onLeague: (l: LeagueInfo) => void;
   onError: (e: unknown) => void;
 }) {
@@ -136,7 +136,10 @@ export function Home({ nudge, league, lineups, formations, users, isCoach, onOpe
         <span className="hero-word" lang="am" aria-hidden>ቃተኛ</span>
 
         <div className="hero-inner">
-          <img className="hero-crest" src="/crest.svg" alt="Kategna FC" />
+          <div className="hero-club">
+            <img className="hero-crest" src="/crest.svg" alt="" />
+            <span className="club-name">Kategna FC <span className="est">Est. 2024</span></span>
+          </div>
           {next && opponent ? (
             <div className="hero-match">
               <span className="eyebrow">Next match · Matchweek {matchweek}</span>
@@ -169,7 +172,7 @@ export function Home({ nudge, league, lineups, formations, users, isCoach, onOpe
       <div className="md-grid">
         <section className="md-card md-lineup">
           <header><h3>Our lineup{next ? ` · ${UK_DAY.format(new Date(next.kickoff))}` : ""}</h3>
-            <button className="btn ghost small" onClick={onOpenLineup}>{lineup ? "Open" : isCoach ? "Plan it" : "Lineups"}<ArrowRight size={14} /></button>
+            <button className="btn ghost small" onClick={() => onOpenLineup(next ? next.kickoff.slice(0, 10) : null)}>{lineup ? "Open" : isCoach ? "Plan it" : "Lineups"}<ArrowRight size={14} /></button>
           </header>
           {lineup && formation ? (
             <div className="md-pitch">
@@ -180,7 +183,7 @@ export function Home({ nudge, league, lineups, formations, users, isCoach, onOpe
             <div className="md-empty">
               <CalendarPlus size={26} strokeWidth={1.6} />
               <p>{isCoach ? "No lineup for this game yet." : "The coach hasn't posted the lineup yet."}</p>
-              {isCoach && <button className="btn primary" onClick={onOpenLineup}>Plan the lineup</button>}
+              {isCoach && <button className="btn primary" onClick={() => onOpenLineup(next ? next.kickoff.slice(0, 10) : null)}>Plan the lineup</button>}
             </div>
           )}
         </section>

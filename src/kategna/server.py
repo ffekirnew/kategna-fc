@@ -135,7 +135,7 @@ def init_db() -> None:
             conn.execute("ALTER TABLE users ADD COLUMN telegram_id INTEGER")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_telegram ON users(telegram_id)")
         for column, kind in (("primary_position", "TEXT"), ("secondary_position", "TEXT"), ("number", "INTEGER"),
-                             ("pin_set", "INTEGER NOT NULL DEFAULT 0")):
+                             ("pin_set", "INTEGER NOT NULL DEFAULT 0"), ("joined_on", "TEXT")):
             if column not in [r["name"] for r in conn.execute("PRAGMA table_info(users)")]:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {column} {kind}")
         conn.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
@@ -216,7 +216,7 @@ def user_dict(row: sqlite3.Row) -> dict:
         "id": row["id"], "name": row["name"], "email": row["email"], "role": row["role"],
         "telegram": row["telegram_id"] is not None,
         "primary_position": row["primary_position"], "secondary_position": row["secondary_position"],
-        "number": row["number"], "has_pin": bool(row["pin_set"]),
+        "number": row["number"], "has_pin": bool(row["pin_set"]), "joined_on": row["joined_on"],
     }
 
 
@@ -310,12 +310,17 @@ class LineupData(BaseModel):
     notes: str = Field("", max_length=2000)
     # who can play, set by a coach: user id (as a string, since it's a JSON key) to in/maybe/out
     availability: dict[str, Literal["in", "maybe", "out"]] = Field(default_factory=dict, max_length=60)
+    # who scored and who set them up, as counts per user id; zeros are dropped
+    goals: dict[str, Count] = Field(default_factory=dict, max_length=60)
+    assists: dict[str, Count] = Field(default_factory=dict, max_length=60)
 
     @model_validator(mode="after")
     def one_tactic_becomes_a_list(self):
         if not self.tactic_ids and self.tactic_id is not None:
             self.tactic_ids = [self.tactic_id]
         self.tactic_ids = list(dict.fromkeys(self.tactic_ids))  # no tactic twice
+        self.goals = {k: v for k, v in self.goals.items() if v}
+        self.assists = {k: v for k, v in self.assists.items() if v}
         return self
 
 
@@ -346,6 +351,10 @@ class DocIn(BaseModel):
 # password, which works in the PIN field until its owner sets a PIN (pin_set = 0 until then).
 Pin = Annotated[str, Field(pattern=r"^\d{4,6}$")]
 ShirtNumber = Annotated[int, Field(ge=1, le=99)]
+# When someone joined the club: a month (2024-03) or a day (2024-03-14).
+Joined = Annotated[str, Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?$")]
+# goals or assists in one game, per player
+Count = Annotated[int, Field(ge=0, le=30)]
 
 
 class Credentials(BaseModel):
@@ -364,6 +373,7 @@ class NewUser(BaseModel):
     pin: Pin
     role: Role = "player"
     number: ShirtNumber | None = None
+    joined_on: Joined | None = None
     primary_position: Position | None = None
     secondary_position: Position | None = None
 
@@ -381,6 +391,7 @@ class UserPatch(BaseModel):
     pin: Pin | None = None
     # sent as null to clear
     number: ShirtNumber | None = None
+    joined_on: Joined | None = None
     primary_position: Position | None = None
     secondary_position: Position | None = None
 
@@ -523,10 +534,10 @@ def create_user(body: NewUser, _: Coach):
         number_taken(conn, body.number)
         try:
             cur = conn.execute(
-                "INSERT INTO users (name, email, password, role, created_at, primary_position, secondary_position, number, pin_set) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
+                "INSERT INTO users (name, email, password, role, created_at, primary_position, secondary_position, number, pin_set, joined_on) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
                 (body.name, body.email, hash_password(body.pin), body.role, now(),
-                 body.primary_position, body.secondary_position, body.number),
+                 body.primary_position, body.secondary_position, body.number, body.joined_on),
             )
         except sqlite3.IntegrityError:
             raise HTTPException(409, f"{body.email} already has an account")
@@ -544,7 +555,7 @@ def update_user(user_id: int, body: UserPatch, user: Coach):
             conn.execute("UPDATE users SET name = ? WHERE id = ?", (body.name, user_id))
         if body.role is not None:
             conn.execute("UPDATE users SET role = ? WHERE id = ?", (body.role, user_id))
-        for column in ("primary_position", "secondary_position"):
+        for column in ("primary_position", "secondary_position", "joined_on"):
             if column in body.model_fields_set:
                 conn.execute(f"UPDATE users SET {column} = ? WHERE id = ?", (getattr(body, column), user_id))
         if "number" in body.model_fields_set:

@@ -14,6 +14,10 @@ export const surname = (name: string) => {
 };
 export const kitName = (u: { name: string; number: number | null }) => (u.number ? `${u.number} ${surname(u.name)}` : surname(u.name));
 
+// "Mar 2024" from "2024-03" or "2024-03-14".
+export const joinedLabel = (j: string | null) =>
+  j ? new Date(`${j.slice(0, 7)}-01T00:00:00`).toLocaleDateString("en-GB", { month: "short", year: "numeric" }) : "";
+
 export const positionLabel = (p: Position | null) => POSITIONS.find((x) => x.id === p)?.label ?? "";
 export const positionShort = (p: Position | null) => POSITIONS.find((x) => x.id === p)?.short ?? "";
 
@@ -21,6 +25,8 @@ export interface User {
   id: number; name: string; email: string; role: Role; telegram: boolean;
   primary_position: Position | null; secondary_position: Position | null;
   number: number | null;
+  // when they joined the club: "2024-03" or "2024-03-14"
+  joined_on: string | null;
   // false for an account still on its old password, which should set a PIN
   has_pin: boolean;
 }
@@ -50,6 +56,9 @@ export interface LineupData {
   notes: string;
   // set by coaches: user id to in/maybe/out
   availability: Record<string, "in" | "maybe" | "out">;
+  // goals and assists in the game, per user id
+  goals?: Record<string, number>;
+  assists?: Record<string, number>;
 }
 
 // The league, synced from PlayFootball by the server. Kick-off times are ISO with the UK offset.
@@ -113,9 +122,9 @@ export const api = {
   logout: () => request<void>("POST", "/logout"),
   me: () => request<User>("GET", "/me"),
   users: () => request<User[]>("GET", "/users"),
-  createUser: (b: { name: string; email: string; pin: string; role: Role; number: number | null; primary_position: Position | null; secondary_position: Position | null }) =>
+  createUser: (b: { name: string; email: string; pin: string; role: Role; number: number | null; joined_on: string | null; primary_position: Position | null; secondary_position: Position | null }) =>
     request<User>("POST", "/users", b),
-  updateUser: (id: number, b: { name?: string; role?: Role; pin?: string; number?: number | null; primary_position?: Position | null; secondary_position?: Position | null }) =>
+  updateUser: (id: number, b: { name?: string; role?: Role; pin?: string; number?: number | null; joined_on?: string | null; primary_position?: Position | null; secondary_position?: Position | null }) =>
     request<User>("PATCH", `/users/${id}`, b),
   videoInfo: (url: string) => request<{ title: string; channel: string }>("GET", `/video-info?url=${encodeURIComponent(url)}`),
   deleteUser: (id: number) => request<void>("DELETE", `/users/${id}`),

@@ -663,7 +663,76 @@ a.more-item { text-decoration: none; }
 .danger-zone { border-top: 1px dashed var(--border); padding-top: 14px; margin-top: 6px; display: flex; }
 .danger-zone .btn.danger { border-color: transparent; background: none; padding-left: 0; }
 
+
+/* --- the club line in Home's hero ------------------------------------------------------------ */
+
+.hero-club { display: flex; flex-direction: column; align-items: center; gap: 10px; flex: none; }
+.club-name {
+  display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
+  font: 800 15px/1 "Familjen Grotesk", sans-serif; letter-spacing: 0.12em; text-transform: uppercase; color: #fff;
+}
+.est {
+  font-size: 10.5px; letter-spacing: 0.14em; color: #ffcbc2; border: 1px solid rgb(255 203 194 / 0.45);
+  border-radius: 999px; padding: 4px 8px 3px;
+}
+
+/* --- season --------------------------------------------------------------------------------- */
+
+.season-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
+.ss-stat { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 10px 8px; text-align: center; display: flex; flex-direction: column; gap: 2px; }
+.ss-stat strong { font: 800 22px/1.1 "Familjen Grotesk", sans-serif; font-variant-numeric: tabular-nums; }
+.ss-stat sup { font-size: 11px; }
+.ss-stat span { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.leaders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 16px; }
+.leader-card { background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 12px 14px; min-width: 0; }
+.leader-card h3 { font: 700 13px/1.2 "Familjen Grotesk", sans-serif; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.leader-card ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.leader-card li { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
+.leader-card li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.leader-card li strong { font-variant-numeric: tabular-nums; color: var(--accent); }
+.next-game {
+  display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; cursor: pointer; border: 0; color: #fff4ef;
+  background: radial-gradient(120% 140% at 0% 0%, #7a1712 0%, #3d0d0b 60%, #160c0b 100%); border-radius: 18px; padding: 16px 18px; margin-bottom: 18px;
+}
+.next-game strong { font: 700 24px/1.15 "Familjen Grotesk", sans-serif; }
+.next-game > span:not(.eyebrow-dark) { color: #f2c5bd; font-size: 14px; }
+.next-cta { display: inline-flex; align-items: center; gap: 2px; margin-top: 6px; color: #fff !important; font-weight: 700; }
+.fixture-group { margin-bottom: 18px; }
+.fixture-group h3 { font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px 4px; }
+.fixture-list { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; }
+.fixture-list li + li { border-top: 1px solid var(--border); }
+.fixture-row { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: none; color: inherit; cursor: pointer; padding: 12px 14px; text-align: left; font-size: 14.5px; }
+.fixture-row:hover { background: var(--sunken); }
+.fx-date { width: 92px; flex: none; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.fx-opp { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.fx-score { font-weight: 800; font-variant-numeric: tabular-nums; padding: 2px 8px; border-radius: 7px; color: #fff; }
+.fx-score.r-W { background: #2f9e57; } .fx-score.r-D { background: #8a8580; } .fx-score.r-L { background: #c8372d; }
+.fx-time { font-weight: 700; font-variant-numeric: tabular-nums; }
+.fx-goals { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.fx-go { color: var(--muted); flex: none; }
+.tally { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.tally li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); }
+.tally li:first-child { border-top: 0; }
+.tally li.dim .tally-who { color: var(--muted); }
+.tally-who { flex: 1; min-width: 0; font-weight: 700; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stepper { display: inline-flex; align-items: center; gap: 2px; background: var(--sunken); border-radius: 10px; padding: 2px; flex: none; }
+.stepper button { width: 30px; height: 30px; display: grid; place-items: center; border: 0; background: none; border-radius: 8px; cursor: pointer; color: var(--text); }
+.stepper button:disabled { opacity: 0.3; cursor: default; }
+.stepper span { min-width: 34px; text-align: center; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.stepper span b { font-size: 15px; color: var(--text); margin-right: 1px; }
+.stepper.on { background: var(--accent-soft); }
+.stepper.on span b { color: var(--accent); }
+.tally.read li { gap: 8px; }
+.pill-g, .pill-a { font-size: 12.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; background: var(--sunken); }
+.pill-g { background: var(--accent-soft); color: var(--accent); }
+.shirt-who .since { font-size: 11px; }
+
 @media (max-width: 760px) {
+  .hero-club { flex-direction: row; gap: 12px; }
+  .hero-club .hero-crest { width: 72px; }
+  .club-name { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .ss-stat strong { font-size: 19px; }
+  .fx-date { width: 78px; }
   .squad-layout { grid-template-columns: 1fr; gap: 22px; }
   .squad-layout .shirts { order: -1; }
   .squad-layout .depth { position: static; }

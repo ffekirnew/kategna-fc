@@ -1,6 +1,6 @@
 import { UserPlus, X } from "lucide-react";
 import { FormEvent, useId, useState } from "react";
-import { POSITIONS, Position, Role, User, api, kitName, positionLabel, positionShort, surname } from "./api";
+import { POSITIONS, Position, Role, User, api, joinedLabel, kitName, positionLabel, positionShort, surname } from "./api";
 import { Pitch } from "./Pitch";
 import { ConfirmButton, PageHead } from "./ui";
 
@@ -167,6 +167,7 @@ export function Squad({ users, me, onChanged, onError }: {
                   {u.secondary_position && ` / ${positionShort(u.secondary_position)}`}
                   {u.role === "coach" && " · Coach"}
                 </span>
+                {u.joined_on && <span className="muted since">since {joinedLabel(u.joined_on)}</span>}
               </span>
             </button>
           ))}
@@ -183,6 +184,7 @@ function AddPlayer({ users, onClose, onAdded, onError }: { users: User[]; onClos
   const [email, setEmail] = useState("");
   const [pin, setPin] = useState("");
   const [number, setNumber] = useState("");
+  const [joined, setJoined] = useState("");
   const [role, setRole] = useState<Role>("player");
   const [primary, setPrimary] = useState<Position | null>(null);
   const [secondary, setSecondary] = useState<Position | null>(null);
@@ -191,9 +193,9 @@ function AddPlayer({ users, onClose, onAdded, onError }: { users: User[]; onClos
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    api.createUser({ name, email, pin, role, number: shirtNumber(number), primary_position: primary, secondary_position: secondary }).then(() => {
+    api.createUser({ name, email, pin, role, number: shirtNumber(number), joined_on: joined || null, primary_position: primary, secondary_position: secondary }).then(() => {
       setAdded(`Added ${name}. Send them their email and PIN ${pin}; they can change the PIN under More.`);
-      setName(""); setEmail(""); setPin(""); setNumber(""); setRole("player"); setPrimary(null); setSecondary(null);
+      setName(""); setEmail(""); setPin(""); setNumber(""); setJoined(""); setRole("player"); setPrimary(null); setSecondary(null);
       onAdded();
     }).catch(onError);
   };
@@ -221,6 +223,9 @@ function AddPlayer({ users, onClose, onAdded, onError }: { users: User[]; onClos
           </label>
           <label className="field">Secondary position
             <PositionSelect value={secondary} onChange={setSecondary} optional label="Secondary position" />
+          </label>
+          <label className="field">Joined the club <span className="muted">(month)</span>
+            <input type="month" value={joined} max={new Date().toISOString().slice(0, 7)} onChange={(e) => setJoined(e.target.value)} />
           </label>
         </div>
         <label className="field">Role
@@ -265,6 +270,7 @@ function MemberSheet({ user, me, onClose, onChanged, onError }: {
             <span>{user.primary_position ? positionLabel(user.primary_position) : "No position yet"}</span>
             {user.secondary_position && <span className="muted">Also {positionLabel(user.secondary_position).toLowerCase()}</span>}
             <span className="muted">{user.role === "coach" ? "Coach" : "Player"}{user.telegram ? " · on Telegram" : ""}</span>
+            {user.joined_on && <span className="muted">Joined {joinedLabel(user.joined_on)}</span>}
             {isCoach && <span className="muted small">{user.email}</span>}
           </div>
         </div>
@@ -277,6 +283,10 @@ function MemberSheet({ user, me, onClose, onChanged, onError }: {
               <label className="field">Shirt number
                 <input inputMode="numeric" value={number} placeholder="None" onChange={(e) => setNumber(e.target.value.replace(/\D/g, "").slice(0, 2))}
                   onBlur={() => shirtNumber(number) !== user.number && patch({ number: shirtNumber(number) })} />
+              </label>
+              <label className="field">Joined the club
+                <input type="month" value={user.joined_on?.slice(0, 7) ?? ""} max={new Date().toISOString().slice(0, 7)}
+                  onChange={(e) => patch({ joined_on: e.target.value || null })} />
               </label>
               <label className="field">Primary position
                 <PositionSelect value={user.primary_position} onChange={(p) => patch({ primary_position: p })} label="Primary position" />

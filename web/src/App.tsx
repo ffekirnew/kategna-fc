@@ -1,10 +1,10 @@
-import { BookOpen, Download, KeyRound, Ellipsis, House, LayoutGrid, LogOut, LucideIcon, Route, Shirt, SquarePlay, Users, X } from "lucide-react";
+import { BookOpen, CalendarDays, Download, KeyRound, Ellipsis, House, LayoutGrid, LogOut, LucideIcon, Route, Shirt, SquarePlay, Users, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ApiError, Formation, LeagueInfo, Lineup, Resource, Tactic, User, api } from "./api";
 import { Formations } from "./Formations";
 import { Login } from "./Login";
 import { Home } from "./Home";
-import { Matchday } from "./Matchday";
+import { Season } from "./Season";
 import { PinSheet } from "./PinSheet";
 import { Resources } from "./Resources";
 import { Rules } from "./Rules";
@@ -12,11 +12,11 @@ import { Squad } from "./Squad";
 import { Tactics } from "./Tactics";
 import { inTelegram, initData, startTelegram } from "./telegram";
 
-type View = "home" | "matchday" | "tactics" | "resources" | "squad" | "formations" | "rules";
+type View = "home" | "season" | "tactics" | "resources" | "squad" | "formations" | "rules";
 // The first four are used every week and sit in the phone's tab bar; the rest are under More.
 const VIEWS: { id: View; label: string; icon: LucideIcon; main: boolean }[] = [
   { id: "home", label: "Home", icon: House, main: true },
-  { id: "matchday", label: "Matchday", icon: Shirt, main: true },
+  { id: "season", label: "Season", icon: CalendarDays, main: true },
   { id: "tactics", label: "Tactics", icon: Route, main: true },
   { id: "squad", label: "Squad", icon: Users, main: true },
   { id: "resources", label: "Resources", icon: SquarePlay, main: false },
@@ -67,6 +67,8 @@ function Club({ me, onMe, onLogout }: { me: User; onMe: (u: User) => void; onLog
   const [resources, setResources] = useState<Resource[]>([]);
   const [more, setMore] = useState(false);
   const [pinSheet, setPinSheet] = useState(false);
+  // the game open on the Season tab, by date
+  const [gameDate, setGameDate] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [tacticId, setTacticId] = useState<number | "new" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +78,7 @@ function Club({ me, onMe, onLogout }: { me: User; onMe: (u: User) => void; onLog
     setView(v);
     setMore(false);
     if (v === "tactics") setTacticId(null);
+    if (v === "season") setGameDate(null);
     window.scrollTo({ top: 0 });
   };
 
@@ -123,13 +126,14 @@ function Club({ me, onMe, onLogout }: { me: User; onMe: (u: User) => void; onLog
               </button>
             )}
             league={league} lineups={lineups} formations={formations} users={users} isCoach={isCoach}
-            onOpenLineup={() => go("matchday")} onLeague={setLeague} onError={onError} />
+            onOpenLineup={(date) => { go("season"); setGameDate(date); }} onLeague={setLeague} onError={onError} />
         ) : view === "rules" ? (
           <Rules />
         ) : view === "resources" ? (
           <Resources resources={resources} isCoach={isCoach} onChanged={load} onError={onError} />
-        ) : view === "matchday" ? (
-          <Matchday lineups={lineups} formations={formations} tactics={tactics} users={users} league={league} isCoach={isCoach}
+        ) : view === "season" ? (
+          <Season league={league} lineups={lineups} formations={formations} tactics={tactics} users={users} isCoach={isCoach}
+            openDate={gameDate} onOpenDate={(d) => { setGameDate(d); window.scrollTo({ top: 0 }); }}
             onOpenTactic={(id) => { go("tactics"); setTacticId(id); }} onChanged={load} onError={onError} />
         ) : view === "tactics" ? (
           <Tactics tactics={tactics} formations={formations} isCoach={isCoach} openId={tacticId} onOpen={setTacticId}
