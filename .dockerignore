@@ -5,3 +5,4 @@ data
 *.db*
 .git
 brand/*.png
+.env
