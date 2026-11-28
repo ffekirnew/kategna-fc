@@ -2,7 +2,7 @@ import { UserPlus, X } from "lucide-react";
 import { FormEvent, useId, useState } from "react";
 import { POSITIONS, Position, Role, User, api, kitName, positionLabel, positionShort, surname } from "./api";
 import { Pitch } from "./Pitch";
-import { ConfirmButton } from "./ui";
+import { ConfirmButton, PageHead } from "./ui";
 
 function PositionSelect({ value, onChange, optional, label }: {
   value: Position | null; onChange: (p: Position | null) => void; optional?: boolean; label: string;
@@ -151,13 +151,9 @@ export function Squad({ users, me, onChanged, onError }: {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <div>
-          <h2>Squad</h2>
-          <p className="muted">{users.length} {users.length === 1 ? "player" : "players"}{isCoach ? ". Tap a shirt to change someone's details." : "."}</p>
-        </div>
-        {isCoach && <button className="btn primary" onClick={() => setAdding(true)}><UserPlus size={16} />Add someone</button>}
-      </div>
+      <PageHead title="Squad"
+        subtitle={`${users.length} ${users.length === 1 ? "player" : "players"}${isCoach ? ". Tap a shirt to change someone's details." : "."}`}
+        action={isCoach && <button className="btn primary" onClick={() => setAdding(true)}><UserPlus size={16} />Add</button>} />
       <div className="squad-layout">
         <DepthPitch users={users} />
         <section className="shirts" aria-label="Shirts">
@@ -306,10 +302,14 @@ function MemberSheet({ user, me, onClose, onChanged, onError }: {
               )}
             </div>
             {note && <p className="ok">{note}</p>}
-            <div className="row">
-              {user.telegram && <button className="btn" onClick={() => api.telegramUnlink(user.id).then(onChanged).catch(onError)}>Unlink Telegram</button>}
-              {!self && <ConfirmButton label="Remove from squad" confirm="Tap again to remove" onConfirm={() => api.deleteUser(user.id).then(() => { onChanged(); onClose(); }).catch(onError)} />}
-            </div>
+            {user.telegram && (
+              <div className="row"><button className="btn" onClick={() => api.telegramUnlink(user.id).then(onChanged).catch(onError)}>Unlink Telegram</button></div>
+            )}
+            {!self && (
+              <div className="danger-zone">
+                <ConfirmButton label="Remove from squad" confirm="Tap again to remove" onConfirm={() => api.deleteUser(user.id).then(() => { onChanged(); onClose(); }).catch(onError)} />
+              </div>
+            )}
           </>
         )}
       </div>

@@ -1,4 +1,5 @@
 import { Ban, ChevronsUp, ExternalLink, Footprints, Hand, LucideIcon, MapPin, Repeat, Shield } from "lucide-react";
+import { PageHead } from "./ui";
 import { LEAGUE_FACTS, LEAGUE_PAGE, QUICK, RULES_SOURCE, RULE_GROUPS, VENUE_MAP } from "./rules";
 
 const QUICK_ICONS: Record<(typeof QUICK)[number]["icon"], LucideIcon> = {
@@ -8,12 +9,7 @@ const QUICK_ICONS: Record<(typeof QUICK)[number]["icon"], LucideIcon> = {
 export function Rules() {
   return (
     <div className="page rules">
-      <div className="page-head">
-        <div>
-          <h2>Rules</h2>
-          <p className="muted">How the Euston Thursday 6's are played: FA laws, with PlayFootball's small-sided exceptions.</p>
-        </div>
-      </div>
+      <PageHead title="Rules" subtitle="How the Euston Thursday 6's are played: FA laws, with PlayFootball's small-sided exceptions." />
 
       <section className="quick-rules" aria-label="The ones that come up every week">
         {QUICK.map((q) => {

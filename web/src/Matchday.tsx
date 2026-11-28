@@ -4,7 +4,7 @@ import {
   Formation, LeagueInfo, Lineup, LineupData, Position, Tactic, User, api, longDate, nextThursday, positionShort, kitName, surname,
 } from "./api";
 import { Pitch } from "./Pitch";
-import { ConfirmButton, Empty } from "./ui";
+import { ConfirmButton, Empty, PageHead } from "./ui";
 
 type Availability = "in" | "maybe" | "out";
 const AVAILABILITY: { id: Availability; label: string; icon: typeof Check }[] = [
@@ -57,22 +57,15 @@ export function Matchday({ lineups, formations, tactics, users, league, isCoach,
 
   return (
     <div className="page matchday-page">
-      <div className="page-head">
-        <div>
-          <h2>Matchday</h2>
-          <p className="muted">Who's available, the lineup and the plan for the game.</p>
-        </div>
-        <div className="row">
-          {lineups.length > 1 && (
-            <select value={openId ?? ""} onChange={(e) => setOpenId(Number(e.target.value))} aria-label="Game">
-              {lineups.map((l) => <option key={l.id} value={l.id}>{longDate(l.name)}{l.name === thursday ? " (this Thursday)" : ""}</option>)}
-            </select>
-          )}
-          {isCoach && !hasThursday && (
-            <button className="btn primary" onClick={() => create(thursday)}><CalendarPlus size={16} />Plan {longDate(thursday)}</button>
-          )}
-        </div>
-      </div>
+      <PageHead title="Matchday" subtitle="Who's available, the lineup and the plan for the game."
+        action={isCoach && !hasThursday && (
+          <button className="btn primary" onClick={() => create(thursday)} title={`Plan ${longDate(thursday)}`}><CalendarPlus size={16} />Plan Thu</button>
+        )}
+        extra={lineups.length > 1 && (
+          <select className="game-select" value={openId ?? ""} onChange={(e) => setOpenId(Number(e.target.value))} aria-label="Game">
+            {lineups.map((l) => <option key={l.id} value={l.id}>{longDate(l.name)}{l.name === thursday ? " (this Thursday)" : ""}</option>)}
+          </select>
+        )} />
       {open ? (
         <Game key={open.id} lineup={open} formations={formations} tactics={tactics} users={users} league={league}
           isCoach={isCoach} onOpenTactic={onOpenTactic} onChanged={onChanged} onError={onError} />
@@ -311,8 +304,9 @@ function Game({ lineup, formations, tactics, users, league, isCoach, onOpenTacti
         {isCoach
           ? <textarea rows={3} value={data.notes} placeholder="Meet time, bibs, who brings the ball…" onChange={(e) => change({ ...data, notes: e.target.value })} />
           : <p className="prose">{data.notes || <span className="muted">No notes.</span>}</p>}
-        {isCoach && <div className="row end"><ConfirmButton label="Delete this game" confirm="Tap again to delete" onConfirm={remove} /></div>}
       </section>
+
+      {isCoach && <div className="danger-zone"><ConfirmButton label="Delete this game" confirm="Tap again to delete" onConfirm={remove} /></div>}
 
       {isCoach && dirty && (
         <div className="save-bar">

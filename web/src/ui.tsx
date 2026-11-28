@@ -1,3 +1,4 @@
+import { ChevronLeft } from "lucide-react";
 import { ButtonHTMLAttributes, ReactNode, useEffect, useState } from "react";
 
 // A delete button that asks for a second tap instead of using the browser's confirm().
@@ -33,6 +34,36 @@ export function Segmented<T extends string>({ value, options, onChange }: {
           {o.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+// Every page's header. The top row holds the back link (if any) on the left and the page's
+// one primary action on the right; the title sits under the back link, or shares the row
+// with the action on a top-level page. Destructive actions never go here.
+export function PageHead({ title, subtitle, back, action, extra }: {
+  title: ReactNode;
+  subtitle?: ReactNode;
+  back?: { label: string; onClick: () => void };
+  action?: ReactNode;
+  extra?: ReactNode;
+}) {
+  const heading = typeof title === "string" ? <h2>{title}</h2> : title;
+  return (
+    <div className={`page-head ${back ? "has-back" : ""}`}>
+      {back ? (
+        <>
+          <div className="head-row">
+            <button className="btn ghost back" onClick={back.onClick}><ChevronLeft size={16} />{back.label}</button>
+            {action}
+          </div>
+          {heading}
+        </>
+      ) : (
+        <div className="head-row">{heading}{action}</div>
+      )}
+      {subtitle && <p className="muted">{subtitle}</p>}
+      {extra}
     </div>
   );
 }

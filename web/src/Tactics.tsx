@@ -2,7 +2,7 @@ import { ArrowUpRight, ChevronLeft, Copy, Hand, MoveUpRight, Pause, Play, Plus, 
 import { useEffect, useState } from "react";
 import { Formation, Frame, Tactic, TacticData, api, clone } from "./api";
 import { Pitch, Tool } from "./Pitch";
-import { ConfirmButton, Empty, Segmented } from "./ui";
+import { ConfirmButton, Empty, PageHead, Segmented } from "./ui";
 
 type PhaseId = "attack" | "defence";
 const PHASES: { id: PhaseId; label: string }[] = [
@@ -41,12 +41,7 @@ export function Tactics({ tactics, formations, isCoach, openId, onOpen, onChange
     if (!f) {
       return (
         <div className="page">
-          <div className="page-head">
-            <div>
-              <button className="btn ghost back" onClick={() => onOpen(null)}><ChevronLeft size={16} />Tactics</button>
-              <h2>New tactic: pick a starting formation</h2>
-            </div>
-          </div>
+          <PageHead back={{ label: "Tactics", onClick: () => onOpen(null) }} title="Pick a starting formation" />
           <div className="grid">
             {formations.map((fm) => (
               <article key={fm.id} className="card formation clickable" onClick={() => setFormationId(fm.id)}>
@@ -76,13 +71,8 @@ export function Tactics({ tactics, formations, isCoach, openId, onOpen, onChange
   const formationName = (id: number | null) => formations.find((f) => f.id === id)?.name;
   return (
     <div className="page">
-      <div className="page-head">
-        <div>
-          <h2>Tactics</h2>
-          <p className="muted">Shapes with and without the ball, runs and passes, played step by step.</p>
-        </div>
-        {isCoach && <button className="btn primary" onClick={() => onOpen("new")}><Plus size={16} />New tactic</button>}
-      </div>
+      <PageHead title="Tactics" subtitle="Shapes with and without the ball, runs and passes, played step by step."
+        action={isCoach && <button className="btn primary" onClick={() => onOpen("new")}><Plus size={16} />New</button>} />
       {tactics.length === 0 ? (
         <Empty>{isCoach ? "No tactics yet. Start one from a formation." : "No tactics yet."}</Empty>
       ) : (
@@ -169,23 +159,13 @@ function Board({ id, name: initialName, data: initial, editable, onClose, onSave
 
   return (
     <div className="page editor">
-      <div className="page-head">
-        <div>
-          <button className="btn ghost back" onClick={onClose}><ChevronLeft size={16} />Tactics</button>
-          {editable
-            ? <input className="title-input" value={name} placeholder="Name this tactic, e.g. Kick-off routine" onChange={(e) => { setName(e.target.value); setDirty(true); }} />
-            : <h2>{name}</h2>}
-        </div>
-        {editable && (
-          <div className="row">
-            {id !== null && onDeleted && (
-              <ConfirmButton label={<><Trash2 size={15} />Delete</>} confirm="Tap again to delete"
-                onConfirm={() => api.remove("tactic", id).then(onDeleted).catch(onError)} />
-            )}
-            <button className="btn primary" disabled={!name.trim() || !dirty} onClick={save}>{dirty ? "Save" : "Saved"}</button>
-          </div>
-        )}
-      </div>
+      <PageHead
+        back={{ label: "Tactics", onClick: onClose }}
+        action={editable && <button className="btn primary" disabled={!name.trim() || !dirty} onClick={save}>{dirty ? "Save" : "Saved"}</button>}
+        title={editable
+          ? <input className="title-input" value={name} placeholder="Name this tactic" aria-label="Tactic name" onChange={(e) => { setName(e.target.value); setDirty(true); }} />
+          : name}
+      />
 
       <div className="split">
         <div className="pitch-wrap">
@@ -277,6 +257,12 @@ function Board({ id, name: initialName, data: initial, editable, onClose, onSave
             <span><i className="swatch run" />Run</span>
             <span><i className="swatch pass" />Pass</span>
           </div>
+          {editable && id !== null && onDeleted && (
+            <div className="danger-zone">
+              <ConfirmButton label={<><Trash2 size={15} />Delete this tactic</>} confirm="Tap again to delete"
+                onConfirm={() => api.remove("tactic", id).then(onDeleted).catch(onError)} />
+            </div>
+          )}
         </div>
       </div>
     </div>

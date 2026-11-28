@@ -1,7 +1,7 @@
 import { ExternalLink, Pencil, Play, Plus, X } from "lucide-react";
 import { FormEvent, useEffect, useState } from "react";
 import { Resource, ResourceData, TOPICS, Topic, api } from "./api";
-import { ConfirmButton, Empty } from "./ui";
+import { ConfirmButton, Empty, PageHead } from "./ui";
 
 // The video id in any of YouTube's link shapes, or null for other links.
 export function youtubeId(url: string): string | null {
@@ -36,13 +36,8 @@ export function Resources({ resources, isCoach, onChanged, onError }: {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <div>
-          <h2>Resources</h2>
-          <p className="muted">Videos to learn from: pressing, defending, set pieces and more.</p>
-        </div>
-        {isCoach && <button className="btn primary" onClick={() => setEditing("new")}><Plus size={16} />Add video</button>}
-      </div>
+      <PageHead title="Resources" subtitle="Videos to learn from: pressing, defending, set pieces and more."
+        action={isCoach && <button className="btn primary" onClick={() => setEditing("new")}><Plus size={16} />Add</button>} />
 
       {used.length > 1 && (
         <div className="chips topic-filter" role="radiogroup" aria-label="Topic">
@@ -170,9 +165,13 @@ function ResourceForm({ resource, onClose, onSaved, onError }: {
             onChange={(e) => setData({ ...data, note: e.target.value })} />
         </label>
         <div className="row end">
-          {resource && <ConfirmButton label="Delete" confirm="Tap again to delete" onConfirm={() => api.remove("resource", resource.id).then(onSaved).catch(onError)} />}
           <button className="btn primary">{resource ? "Save" : "Add video"}</button>
         </div>
+        {resource && (
+          <div className="danger-zone">
+            <ConfirmButton label="Delete this video" confirm="Tap again to delete" onConfirm={() => api.remove("resource", resource.id).then(onSaved).catch(onError)} />
+          </div>
+        )}
       </form>
     </div>
   );

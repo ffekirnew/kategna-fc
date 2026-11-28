@@ -72,7 +72,7 @@ textarea { resize: vertical; }
 .btn.icon { padding: 7px; }
 .btn.wide { width: 100%; padding: 10px; }
 /* back links sit at the top left, above the title, at their own width */
-.btn.back { align-self: flex-start; padding: 6px 10px 6px 4px; margin: 0 0 6px -6px; color: var(--accent); font-weight: 600; }
+.btn.back { padding: 6px 10px 6px 4px; margin-left: -6px; color: var(--accent); font-weight: 600; }
 .btn.back:hover { background: var(--accent-soft); color: var(--accent); }
 
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -107,10 +107,19 @@ header.top { display: flex; align-items: center; gap: 16px; padding: 14px 0; fle
 main { animation: rise 0.25s ease-out; }
 @keyframes rise { from { opacity: 0; transform: translateY(4px); } }
 
-.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 8px 0 16px; }
+/* The header: a top row with the back link or title on the left and the one primary action
+   on the right, then the subtitle. Kept tight so the page starts quickly. */
+.page-head { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 16px; }
+.head-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+.page-head:not(.has-back) .head-row { align-items: flex-end; }
+.head-row > h2, .head-row > .title-input { min-width: 0; }
+.head-row .btn.primary { flex: none; }
+.page-head.has-back h2::before { display: none; }
+.page-head.has-back h2 { font-size: clamp(24px, 5vw, 30px); }
+.page-head .game-select { align-self: flex-start; }
 .page-head p { margin: 2px 0 0; }
 .page.narrow { max-width: 760px; }
-.title-input { font-size: 20px; font-weight: 700; padding: 4px 8px; margin-left: -8px; width: min(420px, 80vw); border-color: transparent; background: none; }
+.title-input { font: 800 clamp(22px, 5vw, 28px)/1.15 "Familjen Grotesk", sans-serif; padding: 2px 8px; margin-left: -8px; width: 100%; max-width: 520px; border-color: transparent; background: none; }
 .title-input:hover { border-color: var(--border); }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
@@ -120,8 +129,11 @@ main { animation: rise 0.25s ease-out; }
 .card.clickable { cursor: pointer; transition: transform 0.15s, border-color 0.15s; }
 .card.clickable:hover { border-color: var(--accent); transform: translateY(-2px); }
 
-.split { display: grid; grid-template-columns: minmax(280px, 440px) 1fr; gap: 24px; align-items: start; }
-.pitch-wrap { display: flex; flex-direction: column; gap: 10px; }
+.split { display: grid; grid-template-columns: minmax(280px, 440px) minmax(0, 1fr); gap: 24px; align-items: start; }
+/* Grid and flex children grow to their content's width unless allowed to shrink; without this
+   the tactic tool row widened the whole page on phones. */
+.split > *, .pitch-wrap > * { min-width: 0; }
+.pitch-wrap { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .side { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .hint { margin: 0; font-size: 12.5px; color: var(--muted); text-align: center; }
 
@@ -155,7 +167,7 @@ main { animation: rise 0.25s ease-out; }
 .tactic-link { justify-content: space-between; width: 100%; padding: 10px 12px; }
 .tactic-link strong { flex: 1; text-align: left; }
 
-.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; max-width: 100%; min-width: 0; }
 .segmented { display: inline-flex; background: var(--sunken); padding: 3px; border-radius: 10px; gap: 2px; }
 .segmented button {
   display: inline-flex; align-items: center; gap: 5px; border: 0; background: none; padding: 5px 11px;
@@ -540,8 +552,7 @@ a.more-item { text-decoration: none; }
 
 /* --- breathing room ------------------------------------------------------------------------ */
 
-.page-head { margin: 28px 0 26px; }
-.page-head > div { display: flex; flex-direction: column; gap: 6px; }
+.page-head { margin: 28px 0 24px; }
 .page-head p { margin: 0; }
 .game, .md-grid { gap: 18px; }
 .game-card { padding: 18px; gap: 14px; }
@@ -611,7 +622,7 @@ a.more-item { text-decoration: none; }
 .pitch.editable.tool-ball { cursor: crosshair; }
 .ball-swatch { width: 11px; height: 11px; border-radius: 50%; display: inline-block; background: radial-gradient(circle, #1b1515 0 28%, #fff 30%); box-shadow: 0 0 0 1px #1b1515; }
 
-.toolbar .segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.toolbar .segmented { max-width: 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .toolbar .segmented button { flex: none; }
 
 
@@ -648,6 +659,10 @@ a.more-item { text-decoration: none; }
 .member-facts { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
 .member-facts > span:first-child { font-weight: 700; font-size: 16px; }
 
+/* Destructive actions live at the bottom of a page or sheet, apart from everything else. */
+.danger-zone { border-top: 1px dashed var(--border); padding-top: 14px; margin-top: 6px; display: flex; }
+.danger-zone .btn.danger { border-color: transparent; background: none; padding-left: 0; }
+
 @media (max-width: 760px) {
   .squad-layout { grid-template-columns: 1fr; gap: 22px; }
   .squad-layout .shirts { order: -1; }
@@ -680,12 +695,11 @@ a.more-item { text-decoration: none; }
   .tabbar button:active { transform: scale(0.94); }
   .sheet-backdrop { align-items: flex-end; padding: 0; }
   .sheet { max-width: none; border-radius: 20px 20px 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom)); max-height: 92dvh; }
-  .page-head { margin: 4px 0 24px; gap: 16px; }
+  .page-head { margin: 4px 0 20px; }
   .plan-tools { flex-direction: column; }
-  .page-head h2 { font-size: 36px; }
+  .page-head:not(.has-back) h2 { font-size: 34px; }
   .save-bar { bottom: calc(92px + env(safe-area-inset-bottom)); }
   .game-banner strong { font-size: 22px; }
-  .page-head .btn.primary { width: 100%; padding: 11px; }
   .btn { min-height: 40px; }
   .videos { grid-template-columns: 1fr; }
   .member-panel { padding-left: 12px; }
@@ -710,7 +724,8 @@ a.more-item { text-decoration: none; }
   .brand h1 { display: none; }
   .tabs { order: 3; width: 100%; }
   .me .who { display: none; }
-  .split { grid-template-columns: 1fr; gap: 16px; }
+  .split { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .toolbar .segmented button { padding: 6px 8px; font-size: 12.5px; gap: 4px; }
   .pitch-wrap { max-width: 440px; width: 100%; margin: 0 auto; }
   .grid { grid-template-columns: repeat(2, 1fr); }
   .title-input { width: 100%; }

@@ -2,7 +2,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Formation, FormationData, api, clone } from "./api";
 import { Pitch } from "./Pitch";
-import { ConfirmButton } from "./ui";
+import { ConfirmButton, PageHead } from "./ui";
 
 export function Formations({ formations, isCoach, onChanged, onError }: {
   formations: Formation[];
@@ -31,13 +31,8 @@ export function Formations({ formations, isCoach, onChanged, onError }: {
 
   return (
     <div className="page">
-      <div className="page-head">
-        <div>
-          <h2>Formations</h2>
-          <p className="muted">A keeper and five outfield players. Lineups and tactics start from one of these.</p>
-        </div>
-        {isCoach && <button className="btn primary" onClick={() => setEditing("new")}><Plus size={16} />New formation</button>}
-      </div>
+      <PageHead title="Formations" subtitle="A keeper and five outfield players. Lineups and tactics start from one of these."
+        action={isCoach && <button className="btn primary" onClick={() => setEditing("new")}><Plus size={16} />New</button>} />
       <div className="grid">
         {formations.map((f) => (
           <article key={f.id} className={`card formation ${isCoach ? "clickable" : ""}`}
@@ -72,13 +67,8 @@ function FormationEditor({ id, name: initialName, data: initial, onClose, onSave
 
   return (
     <div className="page editor">
-      <div className="page-head">
-        <h2>{id === null ? "New formation" : `Edit ${initialName}`}</h2>
-        <div className="row">
-          <button className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={!name.trim()} onClick={save}>Save</button>
-        </div>
-      </div>
+      <PageHead back={{ label: "Formations", onClick: onClose }} title={id === null ? "New formation" : `Edit ${initialName}`}
+        action={<button className="btn primary" disabled={!name.trim()} onClick={save}>Save</button>} />
       <div className="split">
         <div className="pitch-wrap">
           <Pitch
@@ -105,7 +95,7 @@ function FormationEditor({ id, name: initialName, data: initial, onClose, onSave
               ))}
             </div>
           </div>
-          {id !== null && <ConfirmButton label="Delete formation" confirm="Tap again to delete" onConfirm={remove} />}
+          {id !== null && <div className="danger-zone"><ConfirmButton label="Delete this formation" confirm="Tap again to delete" onConfirm={remove} /></div>}
         </div>
       </div>
     </div>
