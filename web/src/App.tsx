@@ -31,7 +31,7 @@ export function App() {
   const [setupNeeded, setSetupNeeded] = useState(false);
 
   // In Telegram, a linked account is signed in by Telegram itself; an unlinked one logs
-  // in once with email and password, and is linked to this Telegram account right after.
+  // in once with their Telegram username and PIN, which links it to this Telegram account.
   const signedIn = async (u: User) => {
     if (inTelegram && !u.telegram) u = await api.telegramLink(initData).catch(() => u);
     setMe(u);
@@ -165,7 +165,7 @@ function Club({ me, onMe, onLogout }: { me: User; onMe: (u: User) => void; onLog
           <div className="sheet more-sheet" role="dialog" aria-label="More">
             <div className="more-me">
               <span className="avatar">{me.name.slice(0, 1).toUpperCase()}</span>
-              <span className="who"><strong>{me.name}</strong><span className="muted">{isCoach ? "Coach" : "Player"} · {me.email}</span></span>
+              <span className="who"><strong>{me.name}</strong><span className="muted">{isCoach ? "Coach" : "Player"}{me.username ? ` · @${me.username}` : ""}</span></span>
             </div>
             {VIEWS.filter((v) => !v.main).map((v) => (
               <button key={v.id} className={`more-item ${view === v.id ? "active" : ""}`} onClick={() => go(v.id)}>

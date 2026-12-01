@@ -1,6 +1,6 @@
 import { UserPlus, X } from "lucide-react";
 import { FormEvent, useId, useState } from "react";
-import { Lineup, POSITIONS, Position, Role, User, api, callName, joinedLabel, kitName, positionLabel, positionShort } from "./api";
+import { Lineup, POSITIONS, Position, Role, User, api, callName, cleanUsername, joinedLabel, kitName, positionLabel, positionShort } from "./api";
 import { Pitch } from "./Pitch";
 import { ConfirmButton, PageHead } from "./ui";
 
@@ -261,7 +261,7 @@ export function Squad({ users, lineups, me, onChanged, onError }: {
 
 function AddPlayer({ users, onClose, onAdded, onError }: { users: User[]; onClose: () => void; onAdded: () => void; onError: (e: unknown) => void }) {
   const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
   const [pin, setPin] = useState("");
   const [number, setNumber] = useState("");
   const [joined, setJoined] = useState("");
@@ -273,9 +273,9 @@ function AddPlayer({ users, onClose, onAdded, onError }: { users: User[]; onClos
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    api.createUser({ name, email, pin, role, number: shirtNumber(number), joined_on: joined || null, primary_position: primary, secondary_position: secondary }).then(() => {
-      setAdded(`Added ${name}. Send them their email and PIN ${pin}; they can change the PIN under More.`);
-      setName(""); setEmail(""); setPin(""); setNumber(""); setJoined(""); setRole("player"); setPrimary(null); setSecondary(null);
+    api.createUser({ name, username, pin, role, number: shirtNumber(number), joined_on: joined || null, primary_position: primary, secondary_position: secondary }).then(() => {
+      setAdded(`Added ${name}. They sign in as @${username} with PIN ${pin}, and can change the PIN under More.`);
+      setName(""); setUsername(""); setPin(""); setNumber(""); setJoined(""); setRole("player"); setPrimary(null); setSecondary(null);
       onAdded();
     }).catch(onError);
   };
@@ -288,7 +288,9 @@ function AddPlayer({ users, onClose, onAdded, onError }: { users: User[]; onClos
           <button type="button" className="btn icon ghost" onClick={onClose} aria-label="Close"><X size={18} /></button>
         </div>
         <label className="field">Full name<input value={name} onChange={(e) => setName(e.target.value)} required autoFocus placeholder="First and last name" /></label>
-        <label className="field">Email<input type="email" inputMode="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
+        <label className="field">Telegram username
+          <UsernameInput value={username} onChange={setUsername} required />
+        </label>
         <div className="form-grid two">
           <label className="field">Shirt number
             <input inputMode="numeric" value={number} onChange={(e) => setNumber(e.target.value.replace(/\D/g, "").slice(0, 2))} placeholder="1 to 99" />
@@ -333,6 +335,7 @@ function MemberSheet({ user, stats, me, onClose, onChanged, onError }: {
   const self = user.id === me.id;
   const [name, setName] = useState(user.name);
   const [number, setNumber] = useState(user.number ? String(user.number) : "");
+  const [username, setUsername] = useState(user.username ?? "");
   const [pin, setPin] = useState("");
   const [note, setNote] = useState<string | null>(null);
 
@@ -353,7 +356,7 @@ function MemberSheet({ user, stats, me, onClose, onChanged, onError }: {
             {user.secondary_position && <span className="muted">Also {positionLabel(user.secondary_position).toLowerCase()}</span>}
             <span className="muted">{user.captain ? "Captain · " : ""}{user.role === "coach" ? "Coach" : "Player"}{user.telegram ? " · on Telegram" : ""}</span>
             {user.joined_on && <span className="muted">Joined {joinedLabel(user.joined_on)}</span>}
-            {isCoach && <span className="muted small">{user.email}</span>}
+            {isCoach && <span className="muted small">{user.username ? `@${user.username}` : "No Telegram username yet"}</span>}
           </div>
         </div>
         <div className="member-stats">
@@ -366,6 +369,10 @@ function MemberSheet({ user, stats, me, onClose, onChanged, onError }: {
             <div className="form-grid two">
               <label className="field">Full name
                 <input value={name} onChange={(e) => setName(e.target.value)} onBlur={() => name.trim() && name !== user.name && patch({ name: name.trim() })} />
+              </label>
+              <label className="field">Telegram username
+                <UsernameInput value={username} placeholder="Not set yet"
+                  onBlur={() => username && username !== user.username && patch({ username })} onChange={setUsername} />
               </label>
               <label className="field">Shirt number
                 <input inputMode="numeric" value={number} placeholder="None" onChange={(e) => setNumber(e.target.value.replace(/\D/g, "").slice(0, 2))}
@@ -415,5 +422,16 @@ function MemberSheet({ user, stats, me, onClose, onChanged, onError }: {
         )}
       </div>
     </div>
+  );
+}
+
+// A Telegram username, typed with or without its @: the @ is shown in front, not stored.
+function UsernameInput({ value, onChange, ...rest }: { value: string; onChange: (v: string) => void; required?: boolean; placeholder?: string; onBlur?: () => void }) {
+  return (
+    <span className="at-input">
+      <span aria-hidden>@</span>
+      <input value={value} onChange={(e) => onChange(cleanUsername(e.target.value))} pattern="[A-Za-z0-9_]{5,32}" maxLength={32}
+        autoCapitalize="none" autoCorrect="off" spellCheck={false} autoComplete="off" placeholder="username" {...rest} />
+    </span>
   );
 }

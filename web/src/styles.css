@@ -129,6 +129,10 @@ main { animation: rise 0.25s ease-out; }
 
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
 .field > input, .field > select, .field > textarea, .field .prose, .field ol, .field .chips { font-weight: 400; font-size: 14.5px; color: var(--text); }
+/* a Telegram username: the @ sits inside the field, in front of what's typed */
+.at-input { position: relative; display: flex; font-weight: 400; font-size: 14.5px; color: var(--text); }
+.at-input > span { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.at-input > input { width: 100%; padding-left: 24px; }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
 .sublabel { font-weight: 400; margin-top: 6px; }
 .prose { margin: 0; white-space: pre-wrap; }

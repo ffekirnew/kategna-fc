@@ -35,7 +35,8 @@ export const positionLabel = (p: Position | null) => POSITIONS.find((x) => x.id 
 export const positionShort = (p: Position | null) => POSITIONS.find((x) => x.id === p)?.short ?? "";
 
 export interface User {
-  id: number; name: string; email: string; role: Role; telegram: boolean;
+  // their Telegram username, without the @; null for an account from before usernames
+  id: number; name: string; username: string | null; role: Role; telegram: boolean;
   primary_position: Position | null; secondary_position: Position | null;
   number: number | null;
   // when they joined the club: "2024-03" or "2024-03-14"
@@ -133,15 +134,16 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 export const api = {
   setupNeeded: () => request<{ needed: boolean }>("GET", "/setup"),
-  setup: (b: { name: string; email: string; pin: string }) => request<User>("POST", "/setup", b),
-  login: (email: string, pin: string) => request<User>("POST", "/login", { email, pin }),
+  setup: (b: { name: string; username: string; pin: string }) => request<User>("POST", "/setup", b),
+  // init_data: Telegram's launch data in the Mini App, so the server can check the username is theirs
+  login: (username: string, pin: string, init_data?: string) => request<User>("POST", "/login", { username, pin, init_data: init_data || null }),
   changePin: (current: string, pin: string) => request<User>("POST", "/me/pin", { current, new: pin }),
   logout: () => request<void>("POST", "/logout"),
   me: () => request<User>("GET", "/me"),
   users: () => request<User[]>("GET", "/users"),
-  createUser: (b: { name: string; email: string; pin: string; role: Role; number: number | null; joined_on: string | null; primary_position: Position | null; secondary_position: Position | null }) =>
+  createUser: (b: { name: string; username: string; pin: string; role: Role; number: number | null; joined_on: string | null; primary_position: Position | null; secondary_position: Position | null }) =>
     request<User>("POST", "/users", b),
-  updateUser: (id: number, b: { name?: string; role?: Role; pin?: string; number?: number | null; joined_on?: string | null; captain?: boolean; primary_position?: Position | null; secondary_position?: Position | null }) =>
+  updateUser: (id: number, b: { name?: string; username?: string; role?: Role; pin?: string; number?: number | null; joined_on?: string | null; captain?: boolean; primary_position?: Position | null; secondary_position?: Position | null }) =>
     request<User>("PATCH", `/users/${id}`, b),
   videoInfo: (url: string) => request<{ title: string; channel: string }>("GET", `/video-info?url=${encodeURIComponent(url)}`),
   deleteUser: (id: number) => request<void>("DELETE", `/users/${id}`),
@@ -170,3 +172,6 @@ export const longDate = (iso: string) =>
   new Date(iso + "T00:00:00").toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 
 export const clone = <T,>(v: T): T => structuredClone(v);
+
+// What someone types as a Telegram username, as the server keeps it: no @, no spaces.
+export const cleanUsername = (s: string) => s.trim().replace(/^@/, "").replace(/\s/g, "");

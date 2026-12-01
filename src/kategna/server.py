@@ -23,7 +23,7 @@ from typing import Annotated, Literal
 
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, ValidationError, field_validator, model_validator
 
 from kategna import league, starters
 
@@ -33,7 +33,7 @@ COOKIE = "kategna_session"
 SESSION_DAYS = 30
 # Set behind HTTPS (the public site), so the session cookie is never sent over plain HTTP.
 SECURE_COOKIE = os.environ.get("KATEGNA_SECURE_COOKIE") == "1"
-# Failed logins allowed per client address and per email address in the window, before a wait.
+# Failed logins allowed per client address and per username in the window, before a wait.
 LOGIN_LIMIT = 8
 LOGIN_WINDOW = 15 * 60
 # The Telegram bot that opens the site as a Mini App. Unset turns Telegram sign-in off.
@@ -60,7 +60,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
-  email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  email TEXT UNIQUE COLLATE NOCASE,
   password TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('coach', 'player')),
   created_at TEXT NOT NULL
@@ -133,12 +133,34 @@ def init_db() -> None:
         # added with Telegram sign-in: the Telegram user each account is linked to
         if "telegram_id" not in [r["name"] for r in conn.execute("PRAGMA table_info(users)")]:
             conn.execute("ALTER TABLE users ADD COLUMN telegram_id INTEGER")
-        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_telegram ON users(telegram_id)")
         for column, kind in (("primary_position", "TEXT"), ("secondary_position", "TEXT"), ("number", "INTEGER"),
                              ("pin_set", "INTEGER NOT NULL DEFAULT 0"), ("joined_on", "TEXT"),
-                             ("captain", "INTEGER NOT NULL DEFAULT 0")):
+                             ("captain", "INTEGER NOT NULL DEFAULT 0"), ("username", "TEXT")):
             if column not in [r["name"] for r in conn.execute("PRAGMA table_info(users)")]:
                 conn.execute(f"ALTER TABLE users ADD COLUMN {column} {kind}")
+        # Accounts sign in with their Telegram username now, so new ones have no email.
+        # Databases from before required one, which SQLite can't relax in place: copy the
+        # table without it. Foreign keys are off for the copy, so dropping the old table
+        # doesn't take sessions and documents' authors with it.
+        if next(r for r in conn.execute("PRAGMA table_info(users)") if r["name"] == "email")["notnull"]:
+            columns = ", ".join(r["name"] for r in conn.execute("PRAGMA table_info(users)"))
+            conn.executescript(f"""
+                PRAGMA foreign_keys = OFF;
+                BEGIN;
+                CREATE TABLE users_new (
+                  id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE COLLATE NOCASE,
+                  password TEXT NOT NULL, role TEXT NOT NULL CHECK (role IN ('coach', 'player')),
+                  created_at TEXT NOT NULL, telegram_id INTEGER, primary_position TEXT,
+                  secondary_position TEXT, number INTEGER, pin_set INTEGER NOT NULL DEFAULT 0,
+                  joined_on TEXT, captain INTEGER NOT NULL DEFAULT 0, username TEXT);
+                INSERT INTO users_new ({columns}) SELECT {columns} FROM users;
+                DROP TABLE users;
+                ALTER TABLE users_new RENAME TO users;
+                COMMIT;
+                PRAGMA foreign_keys = ON;
+            """)
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_telegram ON users(telegram_id)")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users(username COLLATE NOCASE)")
         conn.execute("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
         # Databases from before resources limited `kind` with a CHECK, which SQLite can't
         # drop in place: copy the table without it.
@@ -214,7 +236,7 @@ def check_password(password: str, stored: str) -> bool:
 
 def user_dict(row: sqlite3.Row) -> dict:
     return {
-        "id": row["id"], "name": row["name"], "email": row["email"], "role": row["role"],
+        "id": row["id"], "name": row["name"], "username": row["username"], "role": row["role"],
         "telegram": row["telegram_id"] is not None,
         "primary_position": row["primary_position"], "secondary_position": row["secondary_position"],
         "number": row["number"], "has_pin": bool(row["pin_set"]), "joined_on": row["joined_on"],
@@ -364,9 +386,18 @@ Pin = Annotated[str, Field(pattern=r"^\d{4,6}$")]
 ShirtNumber = Annotated[int, Field(ge=1, le=99)]
 
 
+# Telegram usernames: 5 to 32 letters, digits and underscores. "@name" is taken as "name".
+Username = Annotated[str, BeforeValidator(lambda v: v.strip().removeprefix("@") if isinstance(v, str) else v),
+                     Field(pattern=r"^[A-Za-z0-9_]{5,32}$")]
+
+
 class Credentials(BaseModel):
-    email: str
+    # a Telegram username, or the email of an account from before usernames
+    username: str = Field("", max_length=200)
+    email: str = Field("", max_length=200)  # what older copies of the site send
     pin: str = Field(max_length=200)
+    # Telegram's signed launch data, when the site is opened as the Mini App
+    init_data: str | None = Field(None, max_length=4096)
 
 
 class PinChange(BaseModel):
@@ -376,7 +407,7 @@ class PinChange(BaseModel):
 
 class NewUser(BaseModel):
     name: str = Field(min_length=1, max_length=80)
-    email: str = Field(min_length=3, max_length=200)
+    username: Username
     pin: Pin
     role: Role = "player"
     number: ShirtNumber | None = None
@@ -384,16 +415,10 @@ class NewUser(BaseModel):
     primary_position: Position | None = None
     secondary_position: Position | None = None
 
-    @field_validator("email")
-    @classmethod
-    def looks_like_email(cls, v: str) -> str:
-        if "@" not in v:
-            raise ValueError("not an email address")
-        return v.strip()
-
 
 class UserPatch(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=80)
+    username: Username | None = None
     role: Role | None = None
     pin: Pin | None = None
     # sent as null to clear
@@ -441,8 +466,8 @@ def setup(body: NewUser, response: Response):
         if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]:
             raise HTTPException(409, "Already set up")
         cur = conn.execute(
-            "INSERT INTO users (name, email, password, role, created_at, number, pin_set) VALUES (?, ?, ?, 'coach', ?, ?, 1)",
-            (body.name, body.email, hash_password(body.pin), now(), body.number),
+            "INSERT INTO users (name, username, password, role, created_at, number, pin_set) VALUES (?, ?, ?, 'coach', ?, ?, 1)",
+            (body.name, body.username, hash_password(body.pin), now(), body.number),
         )
     start_session(response, cur.lastrowid)
     return me_by_id(cur.lastrowid)
@@ -453,7 +478,7 @@ def me_by_id(user_id: int) -> dict:
         return user_dict(conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone())
 
 
-# Failed login times, per client address and per email address. Kept in memory: a restart
+# Failed login times, per client address and per username. Kept in memory: a restart
 # clears them, which is fine for slowing down password guessing.
 failures: dict[str, deque[float]] = defaultdict(deque)
 
@@ -474,22 +499,42 @@ def check_throttle(keys: list[str]) -> None:
             raise HTTPException(429, f"Too many failed logins. Try again in {wait} minute{'s' if wait != 1 else ''}.")
 
 
+def take_username(conn: sqlite3.Connection, user_id: int, tg: dict) -> None:
+    """Give an account without a username its Telegram one, unless someone else has it."""
+    name = tg.get("username")
+    if name and not conn.execute("SELECT 1 FROM users WHERE username = ? COLLATE NOCASE", (name,)).fetchone():
+        conn.execute("UPDATE users SET username = ? WHERE id = ? AND username IS NULL", (name, user_id))
+
+
 @app.post("/api/login")
 def login(body: Credentials, request: Request, response: Response):
-    email = body.email.strip().lower()
-    keys = [f"ip:{client_address(request)}", f"email:{email}"]
+    given = (body.username or body.email).strip().removeprefix("@").lower()
+    keys = [f"ip:{client_address(request)}", f"user:{given}"]
     check_throttle(keys)
+    # Opened as the Mini App: Telegram says who is holding the phone, and it must be the
+    # person whose username was typed. Checked before the PIN, so it gives nothing away.
+    tg = telegram_user(body.init_data) if body.init_data else None
+    if tg and "@" not in given:
+        if not tg.get("username"):
+            raise HTTPException(401, "Your Telegram account has no username. Set one in Telegram's settings, then reopen Kategna.")
+        if tg["username"].lower() != given:
+            raise HTTPException(401, f"You're on Telegram as @{tg['username']}, not @{given}. Sign in with your own username.")
     with db() as conn:
-        row = conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+        # an email still works, for accounts from before usernames (in Telegram, linking
+        # below still checks the username)
+        column = "email" if "@" in given else "username"
+        row = conn.execute(f"SELECT * FROM users WHERE {column} = ? COLLATE NOCASE", (given,)).fetchone()
     if not row or not check_password(body.pin, row["password"]):
         now_ = time.monotonic()
         for key in keys:
             failures[key].append(now_)
-        raise HTTPException(401, "Wrong email or PIN")
+        raise HTTPException(401, "Wrong username or PIN")
     for key in keys:
         failures.pop(key, None)
+    if tg:
+        link_telegram(row["id"], tg)
     start_session(response, row["id"])
-    return user_dict(row)
+    return me_by_id(row["id"])
 
 
 @app.post("/api/logout")
@@ -543,13 +588,13 @@ def create_user(body: NewUser, _: Coach):
         number_taken(conn, body.number)
         try:
             cur = conn.execute(
-                "INSERT INTO users (name, email, password, role, created_at, primary_position, secondary_position, number, pin_set, joined_on) "
+                "INSERT INTO users (name, username, password, role, created_at, primary_position, secondary_position, number, pin_set, joined_on) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
-                (body.name, body.email, hash_password(body.pin), body.role, now(),
+                (body.name, body.username, hash_password(body.pin), body.role, now(),
                  body.primary_position, body.secondary_position, body.number, body.joined_on),
             )
         except sqlite3.IntegrityError:
-            raise HTTPException(409, f"{body.email} already has an account")
+            raise HTTPException(409, f"@{body.username} already has an account")
     return me_by_id(cur.lastrowid)
 
 
@@ -562,6 +607,11 @@ def update_user(user_id: int, body: UserPatch, user: Coach):
             raise HTTPException(404, "No such user")
         if body.name is not None:
             conn.execute("UPDATE users SET name = ? WHERE id = ?", (body.name, user_id))
+        if body.username is not None:
+            taken = conn.execute("SELECT name FROM users WHERE username = ? COLLATE NOCASE AND id != ?", (body.username, user_id)).fetchone()
+            if taken:
+                raise HTTPException(409, f"@{body.username} is already {taken['name']}'s")
+            conn.execute("UPDATE users SET username = ? WHERE id = ?", (body.username, user_id))
         if body.role is not None:
             conn.execute("UPDATE users SET role = ? WHERE id = ?", (body.role, user_id))
         if body.captain is not None:
@@ -756,21 +806,35 @@ def telegram_login(body: InitData, response: Response):
     tg = telegram_user(body.init_data)
     with db() as conn:
         row = conn.execute("SELECT * FROM users WHERE telegram_id = ?", (tg["id"],)).fetchone()
+        if row:
+            take_username(conn, row["id"], tg)
     if not row:
         raise HTTPException(404, "This Telegram account isn't linked to anyone in the squad yet")
     start_session(response, row["id"])
-    return user_dict(row)
+    return me_by_id(row["id"])
+
+
+def link_telegram(user_id: int, tg: dict) -> None:
+    """Link a Telegram account to a squad account, if neither is linked to someone else."""
+    with db() as conn:
+        row = conn.execute("SELECT username, telegram_id FROM users WHERE id = ?", (user_id,)).fetchone()
+        if row["telegram_id"] == tg["id"]:
+            return
+        if row["telegram_id"] is not None:
+            raise HTTPException(409, "Your account is linked to a different Telegram account. Ask a coach to unlink it.")
+        if row["username"] and row["username"].lower() != (tg.get("username") or "").lower():
+            raise HTTPException(409, f"This Telegram account isn't @{row['username']}")
+        other = conn.execute("SELECT name FROM users WHERE telegram_id = ?", (tg["id"],)).fetchone()
+        if other:
+            raise HTTPException(409, f"This Telegram account is already linked to {other['name']}")
+        conn.execute("UPDATE users SET telegram_id = ? WHERE id = ?", (tg["id"], user_id))
+        take_username(conn, user_id, tg)
 
 
 @app.post("/api/telegram/link")
 def telegram_link(body: InitData, user: User):
     """Link the Telegram account that opened the app to the logged-in account."""
-    tg = telegram_user(body.init_data)
-    with db() as conn:
-        other = conn.execute("SELECT name FROM users WHERE telegram_id = ? AND id != ?", (tg["id"], user["id"])).fetchone()
-        if other:
-            raise HTTPException(409, f"This Telegram account is already linked to {other['name']}")
-        conn.execute("UPDATE users SET telegram_id = ? WHERE id = ?", (tg["id"], user["id"]))
+    link_telegram(user["id"], telegram_user(body.init_data))
     return me_by_id(user["id"])
 
 

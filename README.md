@@ -5,7 +5,7 @@ Formations, weekly lineups and a tactics board for a 6-a-side team (a keeper and
 - **Lineup:** pick the match date, a formation and a tactic, put players in the six positions, and add rolling subs to the bench.
 - **Tactics:** shapes in and out of possession, run and pass arrows, several steps that play as an animation, and an instruction for each position.
 - **Formations:** a library to start from (2-2-1, 1-2-2, 2-1-2, 3-1-1, 1-3-1); coaches can add their own.
-- **Squad:** email and password accounts. Coaches create every account and edit everything; players can only view. There is no public sign-up: the first visit creates the first coach.
+- **Squad:** everyone signs in with their Telegram username and a PIN. Opened as the Telegram Mini App, the username must be the Telegram account's own, and that account is then linked so Telegram signs them in from then on. Coaches create every account and edit everything; players can only view. There is no public sign-up: the first visit creates the first coach. Accounts from before usernames can still sign in with their email until a coach sets their username.
 
 FastAPI + SQLite (`src/kategna/server.py`) serves the JSON API under `/api` and the React + Vite UI (`web/`) at `/`.
 
@@ -29,7 +29,7 @@ Every push to `main` runs the tests and publishes `ghcr.io/ffekirnew/kategna-fc`
 | `KATEGNA_WEB_DIR` | `/app/web` in the image | built UI |
 | `KATEGNA_SECURE_COOKIE` | unset | `1` behind HTTPS, so the session cookie is only sent over HTTPS |
 
-Failed logins are limited to 8 per client address and per email address every 15 minutes. Behind Cloudflare the client address comes from `CF-Connecting-IP`, so the app must only be reachable through the tunnel.
+Failed logins are limited to 8 per client address and per username every 15 minutes. Behind Cloudflare the client address comes from `CF-Connecting-IP`, so the app must only be reachable through the tunnel.
 
 ## Brand
 
