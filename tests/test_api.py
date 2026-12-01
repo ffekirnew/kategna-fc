@@ -404,9 +404,11 @@ def test_accounts_from_before_usernames(tmp_path, monkeypatch):
         client.cookies.set(server.COOKIE, "tok")
         assert client.get("/api/me").json()["username"] is None
         client.cookies.clear()
-        # the email still signs in until a coach sets a username
-        assert client.post("/api/login", json={"username": "coach@example.com", "pin": "123456"}).status_code == 200
+        # emails don't sign in any more; a coach gives the account a username
+        assert client.post("/api/login", json={"username": "coach@example.com", "pin": "123456"}).status_code == 401
+        client.cookies.set(server.COOKIE, "tok")
         assert client.post("/api/users", json={"name": "New", "username": "new_one", "pin": "1234"}).status_code == 201
         client.patch("/api/users/1", json={"username": "kategna_coach"})
         client.post("/api/logout")
+        server.failures.clear()
         assert client.post("/api/login", json={"username": "kategna_coach", "pin": "123456"}).status_code == 200

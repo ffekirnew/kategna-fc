@@ -5,7 +5,7 @@ Formations, weekly lineups and a tactics board for a 6-a-side team (a keeper and
 - **Lineup:** pick the match date, a formation and a tactic, put players in the six positions, and add rolling subs to the bench.
 - **Tactics:** shapes in and out of possession, run and pass arrows, several steps that play as an animation, and an instruction for each position.
 - **Formations:** a library to start from (2-2-1, 1-2-2, 2-1-2, 3-1-1, 1-3-1); coaches can add their own.
-- **Squad:** everyone signs in with their Telegram username and a PIN. Opened as the Telegram Mini App, the username must be the Telegram account's own, and that account is then linked so Telegram signs them in from then on. Coaches create every account and edit everything; players can only view. There is no public sign-up: the first visit creates the first coach. Accounts from before usernames can still sign in with their email until a coach sets their username.
+- **Squad:** everyone signs in with their Telegram username and a PIN. Opened as the Telegram Mini App, the username must be the Telegram account's own, and that account is then linked so Telegram signs them in from then on. Coaches create every account and edit everything; players can only view. There is no public sign-up: the first visit creates the first coach. An account without a username (from before usernames) can't sign in until a coach sets one.
 
 FastAPI + SQLite (`src/kategna/server.py`) serves the JSON API under `/api` and the React + Vite UI (`web/`) at `/`.
 

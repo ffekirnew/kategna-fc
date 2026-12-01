@@ -392,9 +392,8 @@ Username = Annotated[str, BeforeValidator(lambda v: v.strip().removeprefix("@") 
 
 
 class Credentials(BaseModel):
-    # a Telegram username, or the email of an account from before usernames
-    username: str = Field("", max_length=200)
-    email: str = Field("", max_length=200)  # what older copies of the site send
+    # a Telegram username, with or without its @
+    username: str = Field(max_length=200)
     pin: str = Field(max_length=200)
     # Telegram's signed launch data, when the site is opened as the Mini App
     init_data: str | None = Field(None, max_length=4096)
@@ -508,22 +507,19 @@ def take_username(conn: sqlite3.Connection, user_id: int, tg: dict) -> None:
 
 @app.post("/api/login")
 def login(body: Credentials, request: Request, response: Response):
-    given = (body.username or body.email).strip().removeprefix("@").lower()
+    given = body.username.strip().removeprefix("@").lower()
     keys = [f"ip:{client_address(request)}", f"user:{given}"]
     check_throttle(keys)
     # Opened as the Mini App: Telegram says who is holding the phone, and it must be the
     # person whose username was typed. Checked before the PIN, so it gives nothing away.
     tg = telegram_user(body.init_data) if body.init_data else None
-    if tg and "@" not in given:
+    if tg:
         if not tg.get("username"):
             raise HTTPException(401, "Your Telegram account has no username. Set one in Telegram's settings, then reopen Kategna.")
         if tg["username"].lower() != given:
             raise HTTPException(401, f"You're on Telegram as @{tg['username']}, not @{given}. Sign in with your own username.")
     with db() as conn:
-        # an email still works, for accounts from before usernames (in Telegram, linking
-        # below still checks the username)
-        column = "email" if "@" in given else "username"
-        row = conn.execute(f"SELECT * FROM users WHERE {column} = ? COLLATE NOCASE", (given,)).fetchone()
+        row = conn.execute("SELECT * FROM users WHERE username = ? COLLATE NOCASE", (given,)).fetchone()
     if not row or not check_password(body.pin, row["password"]):
         now_ = time.monotonic()
         for key in keys:

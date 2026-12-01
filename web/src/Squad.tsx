@@ -87,18 +87,20 @@ const shirtNumber = (v: string) => (v === "" ? null : Math.min(99, Math.max(1, N
 export function Shirt({ user }: { user: User }) {
   const id = useId().replace(/:/g, "");
   const name = callName(user).toUpperCase();
+  // number 1 is the keeper, who plays in black
+  const keeper = user.number === 1;
   const body =
     "M41 9 Q60 17 79 9 L99 15 Q111 20 118 41 L105 55 Q97 50 91 46 Q93 86 92 123 Q60 130 28 123 Q27 86 29 46 Q23 50 15 55 L2 41 Q9 20 21 15 Z";
   return (
-    <svg className="shirt" viewBox="0 0 120 132" role="img" aria-label={`${user.name}${user.number ? `, number ${user.number}` : ""}`}>
+    <svg className={`shirt ${keeper ? "keeper" : ""}`} viewBox="0 0 120 132" role="img" aria-label={`${user.name}${user.number ? `, number ${user.number}` : ""}`}>
       <defs>
         <clipPath id={`${id}c`}><path d={body} /></clipPath>
         {/* light from the left: the far side and the edges of the body fall into shade */}
         <linearGradient id={`${id}s`} x1="0" x2="1" y1="0" y2="0">
-          <stop offset="0" stopColor="#e7e1d8" />
-          <stop offset="0.22" stopColor="#ffffff" />
-          <stop offset="0.62" stopColor="#fbf9f6" />
-          <stop offset="1" stopColor="#dcd5ca" />
+          <stop offset="0" stopColor={keeper ? "#111112" : "#e7e1d8"} />
+          <stop offset="0.22" stopColor={keeper ? "#2e2e31" : "#ffffff"} />
+          <stop offset="0.62" stopColor={keeper ? "#232325" : "#fbf9f6"} />
+          <stop offset="1" stopColor={keeper ? "#0b0b0c" : "#dcd5ca"} />
         </linearGradient>
         <linearGradient id={`${id}v`} x1="0" x2="0" y1="0" y2="1">
           <stop offset="0.6" stopColor="#000" stopOpacity="0" />
@@ -106,7 +108,7 @@ export function Shirt({ user }: { user: User }) {
         </linearGradient>
         {/* a fine mesh, as on a match shirt */}
         <pattern id={`${id}m`} width="2.4" height="2.4" patternUnits="userSpaceOnUse">
-          <circle cx="1.2" cy="1.2" r="0.42" fill="#000" fillOpacity="0.05" />
+          <circle cx="1.2" cy="1.2" r="0.42" fill={keeper ? "#fff" : "#000"} fillOpacity="0.05" />
         </pattern>
         <path id={`${id}a`} d="M30 44 Q60 33 90 44" />
       </defs>
@@ -117,30 +119,43 @@ export function Shirt({ user }: { user: User }) {
         {/* folds where the sleeves meet the body, and down the back */}
         <path d="M29 46 Q34 70 31 98" stroke="#000" strokeOpacity="0.06" strokeWidth="3" fill="none" />
         <path d="M91 46 Q86 70 89 98" stroke="#000" strokeOpacity="0.08" strokeWidth="3" fill="none" />
-        <path d="M58 20 Q55 70 60 126" stroke="#fff" strokeOpacity="0.45" strokeWidth="7" fill="none" />
+        <path d="M58 20 Q55 70 60 126" stroke="#fff" strokeOpacity={keeper ? 0.06 : 0.45} strokeWidth="7" fill="none" />
         {/* red side seams and cuffs */}
         <path d="M31 47 Q30 86 30.5 123" stroke="#c22d25" strokeWidth="2.2" fill="none" />
         <path d="M89 47 Q90 86 89.5 123" stroke="#c22d25" strokeWidth="2.2" fill="none" />
         <path d="M2 41 L15 55 M118 41 L105 55" stroke="#c22d25" strokeWidth="5.5" fill="none" />
         {/* the captain's armband, on the left arm: from behind, that's the sleeve on our left */}
-        {user.captain && (
-          <g>
-            <polygon points="5.6,36.0 12.3,26.9 22.6,50.1 17.6,53.3" fill="#f2c230" stroke="#b8890f" strokeWidth="0.8" strokeLinejoin="round" />
-            <text x="14.6" y="41.4" transform="rotate(47 14.6 41.4)" textAnchor="middle" dominantBaseline="central"
-              fontSize="7.5" fontWeight="900" fill="#5a4100" fontFamily="Familjen Grotesk, sans-serif">C</text>
-          </g>
-        )}
       </g>
+      {/* the captain's armband, on the left arm: from behind, that's the sleeve on our left. It's
+          drawn outside the clip and a little wider than the sleeve, so it wraps the arm and stands out. */}
+      {user.captain && <Armband />}
       {/* the collar: a red band, with the inside of the neck behind it */}
-      <path d="M41 9 Q60 17 79 9 Q60 13 41 9 Z" fill="#cfc6b9" />
+      <path d="M41 9 Q60 17 79 9 Q60 13 41 9 Z" fill={keeper ? "#050505" : "#cfc6b9"} />
       <path d="M40 8.5 Q60 17.5 80 8.5" stroke="#c22d25" strokeWidth="3.6" fill="none" strokeLinecap="round" />
-      <path d={body} fill="none" stroke="#cdc5b9" strokeWidth="0.8" strokeLinejoin="round" />
+      <path d={body} fill="none" stroke={keeper ? "#000" : "#cdc5b9"} strokeWidth="0.8" strokeLinejoin="round" />
       {/* long surnames get a smaller size so they stay on the shoulders */}
       <text className="shirt-name" fontSize={name.length > 9 ? Math.max(6, (10 * 9) / name.length) : 10}>
         <textPath href={`#${id}a`} startOffset="50%">{name}</textPath>
       </text>
       <text className="shirt-number" x="60" y="99">{user.number ?? "–"}</text>
     </svg>
+  );
+}
+
+// A yellow band across the left sleeve, parallel to the cuff, with a big C.
+function Armband() {
+  // the cuff runs along (0.68, 0.73); up the arm, towards the shoulder, is (0.73, -0.68)
+  const at = (along: number, up: number) => `${3.4 + along * 0.68 + up * 0.73},${37.4 + along * 0.73 - up * 0.68}`;
+  const band = [at(-1.6, 2.6), at(-1.6, 13.6), at(19.4, 13.6), at(19.4, 2.6)].join(" ");
+  return (
+    <g>
+      <polygon points={band} fill="#000" fillOpacity="0.25" transform="translate(0.8 1.2)" />
+      <polygon points={band} fill="#ffd21f" stroke="#a87a00" strokeWidth="0.9" strokeLinejoin="round" />
+      <polyline points={`${at(-1.6, 4.4)} ${at(19.4, 4.4)}`} stroke="#d9a400" strokeWidth="1" />
+      <polyline points={`${at(-1.6, 11.8)} ${at(19.4, 11.8)}`} stroke="#d9a400" strokeWidth="1" />
+      <text x="15.4" y="38.4" transform="rotate(47 15.4 38.4)" textAnchor="middle" dominantBaseline="central"
+        fontSize="10" fontWeight="900" fill="#2b1f00" fontFamily="Familjen Grotesk, sans-serif">C</text>
+    </g>
   );
 }
 

@@ -3,19 +3,18 @@ import { User, api, cleanUsername, firstName } from "./api";
 import { initData } from "./telegram";
 
 // Who last signed in on this phone, so a returning player only types their PIN. "login" is
-// their Telegram username; phones from before usernames remembered an email, which still works.
+// their Telegram username. Emails, remembered before usernames, no longer sign in: forget them.
 const KEY = "kategna.login";
-const OLD_KEY = "kategna.email";
 type Known = { login: string; name: string };
-const read = (key: string) => { try { return JSON.parse(localStorage.getItem(key) ?? "null"); } catch { return null; } };
 const remembered = (): Known | null => {
-  const old = read(OLD_KEY) as { email: string; name: string } | null;
-  return (read(KEY) as Known | null) ?? (old ? { login: old.email, name: old.name } : null);
+  try {
+    localStorage.removeItem("kategna.email");
+    const known = JSON.parse(localStorage.getItem(KEY) ?? "null") as Known | null;
+    return known && !known.login.includes("@") ? known : null;
+  } catch { return null; }
 };
-const remember = (login: string, name: string) => {
-  try { localStorage.setItem(KEY, JSON.stringify({ login, name })); localStorage.removeItem(OLD_KEY); } catch { /* private mode */ }
-};
-const forget = () => { try { localStorage.removeItem(KEY); localStorage.removeItem(OLD_KEY); } catch { /* private mode */ } };
+const remember = (login: string, name: string) => { try { localStorage.setItem(KEY, JSON.stringify({ login, name })); } catch { /* private mode */ } };
+const forget = () => { try { localStorage.removeItem(KEY); } catch { /* private mode */ } };
 
 // The first thing players see: the crest on the floodlit stage, and as little else as possible.
 // While there are no accounts yet, it's the form that creates the first coach.
