@@ -927,8 +927,7 @@ def short_names(users: list[sqlite3.Row]) -> dict[int, str]:
 
 
 def availability_text() -> str:
-    """Who's in, maybe, out or hasn't said for the next game with a lineup, as Telegram HTML,
-    naming each player by their Telegram @username."""
+    """Who's in, maybe, out or hasn't said for the next game with a lineup, as Telegram HTML."""
     with db() as conn:
         game = conn.execute(
             "SELECT name, data FROM docs WHERE kind = 'lineup' AND name >= ? ORDER BY name LIMIT 1", (club_today(),)
@@ -937,11 +936,14 @@ def availability_text() -> str:
     if not game:
         return "No upcoming game has a lineup yet."
     said = json.loads(game["data"]).get("availability", {})
-    # @username, which Telegram shows as a mention; the first name for anyone without one
-    names = {u["id"]: f"@{u['username']}" if u["username"] else n for u, n in zip(users, short_names(users).values())}
+    # First names, as on the site, for everyone who has answered. Those who haven't are named by
+    # @username, which Telegram shows as a mention and so nudges them; first name if they have none.
+    first = short_names(users)
     groups = {"in": [], "maybe": [], "out": [], None: []}
     for u in users:
-        groups[said.get(str(u["id"]))].append(html.escape(names[u["id"]]))
+        status = said.get(str(u["id"]))
+        name = f"@{u['username']}" if status is None and u["username"] else first[u["id"]]
+        groups[status].append(html.escape(name))
     for group in groups.values():
         group.sort(key=lambda n: n.lstrip("@").lower())
     day = datetime.strptime(game["name"], "%Y-%m-%d")
@@ -981,7 +983,7 @@ def set_availability(user: sqlite3.Row, status: str) -> str:
     counts = {k: sum(said.get(i) == k for i in squad) for k in MARKS}
     unset = sum(i not in said for i in squad)
     day = datetime.strptime(game["name"], "%Y-%m-%d")
-    who = html.escape(f"@{user['username']}" if user["username"] else user["name"].split()[0])
+    who = html.escape(user["name"].split()[0])
     return (f"{MARKS[status]} {who}: {status} for {day:%a} {day.day} {day:%b}\n"
             f"{counts['in']} in · {counts['maybe']} maybe · {counts['out']} out · {unset} not set")
 

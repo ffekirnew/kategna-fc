@@ -169,8 +169,8 @@ def test_bot_answers_available_in_a_group(client, monkeypatch):
     [msg] = say("/available@KategnaBot")
     assert msg["chat_id"] == -100 and msg["reply_parameters"]["message_id"] == 5
     assert "Thu 3 Dec" in msg["text"]
-    assert "✅ In (1): @kategna_coach" in msg["text"]
-    assert "🤔 Maybe (1): @abel_t" in msg["text"] and "❌ Out (1): @abel_h" in msg["text"]
+    assert "✅ In (1): Coach" in msg["text"]
+    assert "🤔 Maybe (1): Abel T." in msg["text"] and "❌ Out (1): Abel H." in msg["text"]
     assert "⏳ Not set (1): @segni_h" in msg["text"]
     # strangers get no squad news, and ordinary group chat is ignored
     [msg] = say("/available", sender=999)
@@ -477,8 +477,8 @@ def test_players_set_their_own_availability_from_telegram(client, monkeypatch):
         assert client.post("/api/telegram/webhook", json=update, headers=headers).status_code == 200
         return sent[0]["text"]
 
-    assert say("/maybe", 888) == "🤔 @SegniH: maybe for Thu 3 Dec\n0 in · 1 maybe · 1 out · 0 not set"
-    assert say("/in@kategna_fc_bot", 888).startswith("✅ @SegniH: in for")
+    assert say("/maybe", 888) == "🤔 Segni: maybe for Thu 3 Dec\n0 in · 1 maybe · 1 out · 0 not set"
+    assert say("/in@kategna_fc_bot", 888).startswith("✅ Segni: in for")
     # each answer touches only the sender, and the rest of the lineup is kept
     data = next(l for l in client.get("/api/lineups").json() if l["id"] == game["id"])["data"]
     assert data["availability"] == {str(coach["id"]): "out", str(player["id"]): "in"}
