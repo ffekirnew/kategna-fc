@@ -70,8 +70,11 @@ export interface LineupData {
   starters: (number | null)[];
   bench: number[];
   notes: string;
-  // set by coaches: user id to in/maybe/out
+  // user id to in/maybe/out: set by coaches here, and by players with /in, /maybe, /out in Telegram
   availability: Record<string, "in" | "maybe" | "out">;
+  // sent on save only: the availability this page loaded, so the server applies just our changes
+  // and keeps what players said from Telegram meanwhile
+  availability_base?: Record<string, "in" | "maybe" | "out">;
   // who played, for a game recorded afterwards; empty means the starters and bench
   played?: number[];
   // goals and assists in the game, per user id

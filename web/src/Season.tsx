@@ -253,7 +253,7 @@ function PlayedGame({ game, title, formations, tactics, users, isCoach, onBack, 
   };
   const save = () => {
     if (!lineup) return;
-    api.update("lineup", lineup.id, lineup.name, { ...lineup.data, goals, assists, played: [...played] }).then(() => { setDirty(false); onChanged(); }).catch(onError);
+    api.update("lineup", lineup.id, lineup.name, { ...lineup.data, availability_base: lineup.data.availability, goals, assists, played: [...played] }).then(() => { setDirty(false); onChanged(); }).catch(onError);
   };
 
   const formation = lineup && (formations.find((f) => f.id === lineup.data.formation_id) ?? formations[0]);

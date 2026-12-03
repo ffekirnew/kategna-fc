@@ -450,3 +450,65 @@ def test_accounts_from_before_usernames(tmp_path, monkeypatch):
         client.post("/api/logout")
         server.failures.clear()
         assert client.post("/api/login", json={"username": "kategna_coach", "pin": "123456"}).status_code == 200
+
+
+def test_players_set_their_own_availability_from_telegram(client, monkeypatch):
+    from kategna import server
+
+    monkeypatch.setattr(server, "BOT_TOKEN", "123:test-token")
+    today = "2026-12-03"
+    monkeypatch.setattr(server, "club_today", lambda: today)
+    sent = []
+    monkeypatch.setattr(server, "bot_api", lambda method, payload: sent.append(payload))
+    headers = {"x-telegram-bot-api-secret-token": server.webhook_secret()}
+    coach = setup_coach(client)
+    player = client.post("/api/users", json={"name": "Segni Habulu", "username": "SegniH", "pin": "345678"}).json()
+    formation = client.get("/api/formations").json()[0]
+    lineup = {"formation_id": formation["id"], "starters": [None] * 6, "availability": {str(coach["id"]): "out"}}
+    game = client.post("/api/lineups", json={"name": "2026-12-03", "data": lineup}).json()
+    with server.db() as conn:
+        conn.execute("UPDATE users SET telegram_id = 777 WHERE id = ?", (coach["id"],))
+        conn.execute("UPDATE users SET telegram_id = 888 WHERE id = ?", (player["id"],))
+
+    def say(text, sender):
+        sent.clear()
+        update = {"message": {"message_id": 5, "text": text, "from": {"id": sender},
+                              "chat": {"id": -100, "type": "supergroup"}}}
+        assert client.post("/api/telegram/webhook", json=update, headers=headers).status_code == 200
+        return sent[0]["text"]
+
+    assert say("/maybe", 888) == "🤔 @SegniH: maybe for Thu 3 Dec\n0 in · 1 maybe · 1 out · 0 not set"
+    assert say("/in@kategna_fc_bot", 888).startswith("✅ @SegniH: in for")
+    # each answer touches only the sender, and the rest of the lineup is kept
+    data = next(l for l in client.get("/api/lineups").json() if l["id"] == game["id"])["data"]
+    assert data["availability"] == {str(coach["id"]): "out", str(player["id"]): "in"}
+    assert data["formation_id"] == formation["id"]
+    # strangers can't, and with no upcoming lineup there's nothing to answer for
+    assert "Only the squad" in say("/in", 999)
+    today = "2026-12-04"
+    assert "No upcoming game" in say("/out", 888)
+
+
+def test_coach_save_keeps_what_players_said_from_telegram(client, monkeypatch):
+    from kategna import server
+
+    monkeypatch.setattr(server, "BOT_TOKEN", "123:test-token")
+    monkeypatch.setattr(server, "club_today", lambda: "2026-12-03")
+    monkeypatch.setattr(server, "bot_api", lambda method, payload: None)
+    coach = setup_coach(client)
+    a, b, c = (client.post("/api/users", json={"name": n, "username": u, "pin": "345678"}).json()["id"]
+               for n, u in [("Ann One", "ann_one"), ("Ben Two", "ben_two"), ("Cal Three", "cal_three")])
+    formation = client.get("/api/formations").json()[0]
+    loaded = {"formation_id": formation["id"], "starters": [None] * 6, "availability": {str(b): "maybe", str(c): "in"}}
+    game = client.post("/api/lineups", json={"name": "2026-12-03", "data": loaded}).json()
+    with server.db() as conn:
+        conn.execute("UPDATE users SET telegram_id = 888 WHERE id = ?", (a,))
+    # while the coach has the page open, Ann says she's in from Telegram
+    update = {"message": {"message_id": 1, "text": "/in", "from": {"id": 888}, "chat": {"id": 888, "type": "private"}}}
+    client.post("/api/telegram/webhook", json=update, headers={"x-telegram-bot-api-secret-token": server.webhook_secret()})
+    # the coach marks Ben out and clears Cal, from the copy they loaded before Ann answered
+    edited = {**loaded, "availability": {str(b): "out"}, "availability_base": loaded["availability"]}
+    r = client.put(f"/api/lineups/{game['id']}", json={"name": "2026-12-03", "data": edited})
+    assert r.status_code == 200
+    assert r.json()["data"]["availability"] == {str(a): "in", str(b): "out"}
+    assert "availability_base" not in r.json()["data"]

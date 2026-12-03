@@ -341,6 +341,9 @@ class LineupData(BaseModel):
     notes: str = Field("", max_length=2000)
     # who can play, set by a coach: user id (as a string, since it's a JSON key) to in/maybe/out
     availability: dict[str, Literal["in", "maybe", "out"]] = Field(default_factory=dict, max_length=60)
+    # the availability the site loaded, sent back on save so only the coach's own changes are
+    # applied: players set theirs from Telegram meanwhile (see merge_availability). Not stored.
+    availability_base: dict[str, Literal["in", "maybe", "out"]] | None = Field(None, max_length=60, exclude=True)
     # who scored and who set them up, as counts per user id; zeros are dropped
     # who played, for a game recorded afterwards without positions; empty means the lineup says
     played: list[int] = Field(default_factory=list, max_length=60)
@@ -672,9 +675,31 @@ def create_doc(kind: Kind, body: DocIn, user: Coach):
         return doc_dict(conn.execute("SELECT * FROM docs WHERE id = ?", (cur.lastrowid,)).fetchone())
 
 
+def merge_availability(saved: str, sent: dict) -> dict:
+    """A lineup's availability after a coach saves: what's stored now, with only the entries the
+    coach changed since loading it (sent vs availability_base) applied on top."""
+    base = sent.get("availability_base")
+    if base is None:  # an older page that doesn't send its base: it has the last word, as before
+        return sent.get("availability") or {}
+    merged = dict(json.loads(saved).get("availability") or {})
+    mine = sent.get("availability") or {}
+    for key in set(base) | set(mine):
+        if mine.get(key) != base.get(key):
+            if key in mine:
+                merged[key] = mine[key]
+            else:
+                merged.pop(key, None)
+    return merged
+
+
 @app.put("/api/{kind}s/{doc_id}")
 def update_doc(kind: Kind, doc_id: int, body: DocIn, user: Coach):
     with db() as conn:
+        if kind == "lineup":
+            conn.execute("BEGIN IMMEDIATE")  # no /in from Telegram between this read and the write
+            row = conn.execute("SELECT data FROM docs WHERE id = ? AND kind = 'lineup'", (doc_id,)).fetchone()
+            if row:
+                body = DocIn(name=body.name, data={**body.data, "availability": merge_availability(row["data"], body.data)})
         cur = conn.execute(
             "UPDATE docs SET name = ?, data = ?, updated_at = ?, updated_by = ? WHERE id = ? AND kind = ?",
             (body.name, validated(kind, body), now(), user["id"], doc_id, kind),
@@ -908,6 +933,34 @@ def availability_text() -> str:
     return "\n".join(lines)
 
 
+MARKS = {"in": "✅", "maybe": "🤔", "out": "❌"}
+
+
+def set_availability(user: sqlite3.Row, status: str) -> str:
+    """Set a player's own availability for the next game with a lineup, and say so."""
+    with db() as conn:
+        game = conn.execute(
+            "SELECT id, name FROM docs WHERE kind = 'lineup' AND name >= ? ORDER BY name LIMIT 1", (club_today(),)
+        ).fetchone()
+        if not game:
+            return "No upcoming game has a lineup yet. A coach needs to add one first."
+        # one statement, so two players answering at once can't undo each other
+        conn.execute(
+            "UPDATE docs SET data = json_set(data, '$.availability', json(json_patch("
+            "  coalesce(json_extract(data, '$.availability'), '{}'), json_object(?, ?)))),"
+            " updated_at = ?, updated_by = ? WHERE id = ?",
+            (str(user["id"]), status, now(), user["id"], game["id"]),
+        )
+        said = json.loads(conn.execute("SELECT data FROM docs WHERE id = ?", (game["id"],)).fetchone()["data"])["availability"]
+        squad = [str(r["id"]) for r in conn.execute("SELECT id FROM users")]
+    counts = {k: sum(said.get(i) == k for i in squad) for k in MARKS}
+    unset = sum(i not in said for i in squad)
+    day = datetime.strptime(game["name"], "%Y-%m-%d")
+    who = html.escape(f"@{user['username']}" if user["username"] else user["name"].split()[0])
+    return (f"{MARKS[status]} {who}: {status} for {day:%a} {day.day} {day:%b}\n"
+            f"{counts['in']} in · {counts['maybe']} maybe · {counts['out']} out · {unset} not set")
+
+
 def reply(message: dict, text: str, **extra) -> None:
     bot_api("sendMessage", {
         "chat_id": message["chat"]["id"],
@@ -920,8 +973,9 @@ def reply(message: dict, text: str, **extra) -> None:
 
 @app.post("/api/telegram/webhook")
 def telegram_webhook(update: dict, request: Request):
-    """Answer /available, in the team group or a private chat, to anyone linked to a squad
-    account. Any other private message gets a button that opens the site."""
+    """Answer /available, and /in, /maybe and /out (a player's own availability for the next
+    game), in the team group or a private chat, to anyone linked to a squad account. Any other
+    private message gets a button that opens the site."""
     if not BOT_TOKEN or not hmac.compare_digest(
         request.headers.get("x-telegram-bot-api-secret-token", ""), webhook_secret()
     ):
@@ -931,18 +985,20 @@ def telegram_webhook(update: dict, request: Request):
     sender = (message.get("from") or {}).get("id")
     command = command_of(message.get("text") or "")
     try:
-        if command == "available":
+        if command in ("available", *MARKS):
             with db() as conn:
-                linked = sender is not None and conn.execute(
-                    "SELECT 1 FROM users WHERE telegram_id = ?", (sender,)).fetchone()
-            if linked:
+                player = sender is not None and conn.execute(
+                    "SELECT id, name, username FROM users WHERE telegram_id = ?", (sender,)).fetchone()
+            if not player:
+                reply(message, "Only the squad can use this. Open Kategna from this bot and sign in once to link your Telegram.")
+            elif command == "available":
                 reply(message, availability_text())
             else:
-                reply(message, "Only the squad can ask. Open Kategna from this bot and sign in once to link your Telegram.")
+                reply(message, set_availability(player, command))
         elif chat.get("type") == "private":
             bot_api("sendMessage", {
                 "chat_id": chat["id"],
-                "text": "Kategna FC: this week's lineup, tactics and formations.\n\n/available: who's in for the next game",
+                "text": "Kategna FC: this week's lineup, tactics and formations.\n\n/available: who's in for the next game\n/in, /maybe, /out: say if you can play",
                 "reply_markup": {"inline_keyboard": [[{"text": "Open Kategna", "web_app": {"url": SITE_URL}}]]},
             })
     except Exception as e:  # a failed reply mustn't make Telegram resend the update over and over

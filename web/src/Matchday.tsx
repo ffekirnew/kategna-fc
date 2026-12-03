@@ -92,7 +92,12 @@ export function Game({ lineup, formations, tactics, users, league, isCoach, onOp
     [u.name, u.primary_position && positionShort(u.primary_position), avail(u) === "out" ? "out" : avail(u) === "maybe" ? "maybe" : null]
       .filter(Boolean).join(" · ");
 
-  const save = () => api.update("lineup", lineup.id, date, data).then(() => { setDirty(false); onChanged(); }).catch(onError);
+  // what availability looked like when we loaded or last saved, sent so the server keeps what
+  // players said from Telegram in the meantime
+  const [base, setBase] = useState(lineup.data.availability ?? {});
+  const save = () => api.update("lineup", lineup.id, date, { ...data, availability_base: base })
+    .then((saved) => { setData({ ...data, availability: saved.data.availability }); setBase(saved.data.availability); setDirty(false); onChanged(); })
+    .catch(onError);
   const remove = () => api.remove("lineup", lineup.id).then(onChanged).catch(onError);
 
   const counts = AVAILABILITY.map((a) => ({ ...a, n: users.filter((u) => avail(u) === a.id).length }));
