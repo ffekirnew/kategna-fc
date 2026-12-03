@@ -27,7 +27,7 @@ from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError, field_validator, model_validator
 
-from kategna import league, starters
+from kategna import league, matchday, starters
 
 DB_PATH = os.environ.get("KATEGNA_DB", "kategna.db")
 WEB_DIR = os.environ.get("KATEGNA_WEB_DIR", str(Path(__file__).resolve().parents[2] / "web" / "dist"))
@@ -954,10 +954,40 @@ def availability_text() -> str:
     return "\n".join(lines)
 
 
+def next_match_text() -> str:
+    """The /next_match summary: see matchday.py. The league data, plus the game's lineup (if a
+    coach has made one) for availability and every lineup's goals for our top scorers."""
+    data = league_dict()["data"]
+    if not data:
+        return "No league data yet, so I don't know the next match."
+    game = matchday.next_fixture(data, datetime.now(UTC))
+    with db() as conn:
+        users = conn.execute("SELECT id, name, username FROM users ORDER BY name COLLATE NOCASE").fetchall()
+        lineups = [json.loads(r["data"]) | {"date": r["name"]} for r in conn.execute("SELECT name, data FROM docs WHERE kind = 'lineup'")]
+    first = short_names(users)
+    availability = None
+    if game:
+        day = datetime.fromisoformat(game["kickoff"]).astimezone(matchday.UK).date().isoformat()
+        lineup = next((l for l in lineups if l["date"] == day), None)
+        if lineup:
+            said = lineup.get("availability") or {}
+            availability = {k: sum(said.get(str(u["id"])) == k for u in users) for k in ("in", "maybe", "out")}
+            # @username for those who haven't said, so Telegram pings them, as in /who_is_available
+            availability["not_set"] = sorted((f"@{u['username']}" if u["username"] else first[u["id"]]
+                                              for u in users if str(u["id"]) not in said), key=lambda n: n.lstrip("@").lower())
+    goals: dict[int, int] = defaultdict(int)
+    for l in lineups:
+        for uid, n in (l.get("goals") or {}).items():
+            goals[int(uid)] += n
+    scorers = sorted(((first[uid], n) for uid, n in goals.items() if uid in first), key=lambda x: -x[1])
+    return matchday.summary(data, datetime.now(UTC), availability, scorers)
+
+
 MARKS = {"in": "✅", "maybe": "🤔", "out": "❌"}
 # What players send to answer. /available is "in"; /in still works for anyone who learned it.
 ANSWERS = {"available": "in", "in": "in", "maybe": "maybe", "out": "out"}
 LIST = "who_is_available"
+NEXT = "next_match"
 
 
 def write_availability(conn: sqlite3.Connection, doc_id: int, user_id: int, status: str | None) -> dict:
@@ -1003,7 +1033,7 @@ def reply(message: dict, text: str, **extra) -> None:
 
 @app.post("/api/telegram/webhook")
 def telegram_webhook(update: dict, request: Request):
-    """Answer /who_is_available, and /available, /maybe and /out (a player's own availability for
+    """Answer /next_match and /who_is_available, and /available, /maybe and /out (a player's own availability for
     the next game), in the team group or a private chat, to anyone linked to a squad account.
     Any other private message gets a button that opens the site."""
     if not BOT_TOKEN or not hmac.compare_digest(
@@ -1015,7 +1045,7 @@ def telegram_webhook(update: dict, request: Request):
     sender = (message.get("from") or {}).get("id")
     command = command_of(message.get("text") or "")
     try:
-        if command == LIST or command in ANSWERS:
+        if command in (LIST, NEXT) or command in ANSWERS:
             with db() as conn:
                 player = sender is not None and conn.execute(
                     "SELECT id, name, username FROM users WHERE telegram_id = ?", (sender,)).fetchone()
@@ -1023,12 +1053,14 @@ def telegram_webhook(update: dict, request: Request):
                 reply(message, "Only the squad can use this. Open Kategna from this bot and sign in once to link your Telegram.")
             elif command == LIST:
                 reply(message, availability_text())
+            elif command == NEXT:
+                reply(message, next_match_text())
             else:
                 reply(message, set_availability(player, ANSWERS[command]))
         elif chat.get("type") == "private":
             bot_api("sendMessage", {
                 "chat_id": chat["id"],
-                "text": "Kategna FC: this week's lineup, tactics and formations.\n\n/who_is_available: who's in for the next game\n/available, /maybe, /out: say if you can play",
+                "text": "Kategna FC: this week's lineup, tactics and formations.\n\n/next_match: the next game, the table and what's at stake\n/who_is_available: who's in for the next game\n/available, /maybe, /out: say if you can play",
                 "reply_markup": {"inline_keyboard": [[{"text": "Open Kategna", "web_app": {"url": SITE_URL}}]]},
             })
     except Exception as e:  # a failed reply mustn't make Telegram resend the update over and over

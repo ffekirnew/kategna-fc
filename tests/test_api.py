@@ -554,3 +554,35 @@ def test_club_today_is_londons_date(monkeypatch):
 
     monkeypatch.setattr(server, "datetime", Late)
     assert server.club_today() == "2026-12-02"
+
+
+def test_bot_next_match(client, monkeypatch):
+    import json as json_
+    from kategna import server
+    from tests.test_matchday import LEAGUE
+
+    monkeypatch.setattr(server, "BOT_TOKEN", "123:test-token")
+    sent = []
+    monkeypatch.setattr(server, "bot_api", lambda method, payload: sent.append(payload))
+    coach = setup_coach(client)
+    with server.db() as conn:
+        conn.execute("UPDATE users SET telegram_id = 777 WHERE id = ?", (coach["id"],))
+    update = {"message": {"message_id": 1, "text": "/next_match", "from": {"id": 777}, "chat": {"id": -100, "type": "group"}}}
+    headers = {"x-telegram-bot-api-secret-token": server.webhook_secret()}
+
+    client.post("/api/telegram/webhook", json=update, headers=headers)
+    assert "No league data yet" in sent[-1]["text"]
+
+    with server.db() as conn:
+        conn.execute("INSERT OR REPLACE INTO league (id, data) VALUES (1, ?)", (json_.dumps(LEAGUE),))
+    monkeypatch.setattr(server.matchday, "next_fixture", lambda data, now: data["fixtures"][0])
+    formation = client.get("/api/formations").json()[0]
+    client.post("/api/lineups", json={"name": "2026-12-03", "data": {
+        "formation_id": formation["id"], "starters": [None] * 6, "availability": {str(coach["id"]): "in"}}})
+    client.post("/api/lineups", json={"name": "2026-11-26", "data": {
+        "formation_id": formation["id"], "starters": [None] * 6, "goals": {str(coach["id"]): 2}}})
+    client.post("/api/telegram/webhook", json=update, headers=headers)
+    text = sent[-1]["text"]
+    assert "<b>United</b> v <b>Kategna</b>" in text
+    assert "1 in · 0 maybe · 0 out · 0 not set" in text
+    assert "Our top scorers:</b> Coach 2" in text
