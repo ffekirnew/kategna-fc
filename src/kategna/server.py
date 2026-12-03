@@ -8,6 +8,7 @@ UI always reads and writes them whole.
 import asyncio
 import hashlib
 import hmac
+import html
 import json
 import os
 import secrets
@@ -857,21 +858,91 @@ def webhook_secret() -> str:
     return hashlib.sha256(f"webhook:{BOT_TOKEN}".encode()).hexdigest()[:48]
 
 
+def command_of(text: str) -> str | None:
+    """"/available@KategnaBot now" -> "available". In a group with privacy mode on (the
+    default), Telegram only sends the bot commands that are for it, so the @name is dropped."""
+    if not text.startswith("/"):
+        return None
+    return text[1:].split(maxsplit=1)[0].split("@", 1)[0].lower() if len(text) > 1 else None
+
+
+def club_today() -> str:
+    # The club plays in Addis Ababa (UTC+3, no daylight saving), so "today" is its date there.
+    return (datetime.now(UTC) + timedelta(hours=3)).date().isoformat()
+
+
+def short_names(users: list[sqlite3.Row]) -> dict[int, str]:
+    """First names, with the last initial when two share one: the same as the site."""
+    firsts = [u["name"].split()[0] for u in users]
+    out = {}
+    for u, first in zip(users, firsts):
+        parts = u["name"].split()
+        twin = sum(f.lower() == first.lower() for f in firsts) > 1
+        out[u["id"]] = f"{first} {parts[-1][0]}." if twin and len(parts) > 1 else first
+    return out
+
+
+def availability_text() -> str:
+    """Who's in, maybe, out or hasn't said for the next game with a lineup, as Telegram HTML."""
+    with db() as conn:
+        game = conn.execute(
+            "SELECT name, data FROM docs WHERE kind = 'lineup' AND name >= ? ORDER BY name LIMIT 1", (club_today(),)
+        ).fetchone()
+        users = conn.execute("SELECT id, name FROM users ORDER BY name COLLATE NOCASE").fetchall()
+    if not game:
+        return "No upcoming game has a lineup yet."
+    said = json.loads(game["data"]).get("availability", {})
+    names = short_names(users)
+    groups = {"in": [], "maybe": [], "out": [], None: []}
+    for u in users:
+        groups[said.get(str(u["id"]))].append(html.escape(names[u["id"]]))
+    day = datetime.strptime(game["name"], "%Y-%m-%d")
+    lines = [f"<b>Availability · {day:%a} {day.day} {day:%b}</b>"]
+    for key, label in (("in", "✅ In"), ("maybe", "🤔 Maybe"), ("out", "❌ Out"), (None, "⏳ Not set")):
+        if groups[key]:
+            lines.append(f"{label} ({len(groups[key])}): {', '.join(groups[key])}")
+    return "\n".join(lines)
+
+
+def reply(message: dict, text: str, **extra) -> None:
+    bot_api("sendMessage", {
+        "chat_id": message["chat"]["id"],
+        "text": text,
+        "parse_mode": "HTML",
+        "reply_parameters": {"message_id": message["message_id"], "allow_sending_without_reply": True},
+        **extra,
+    })
+
+
 @app.post("/api/telegram/webhook")
 def telegram_webhook(update: dict, request: Request):
-    """Answer messages to the bot with a button that opens the site."""
+    """Answer /available, in the team group or a private chat, to anyone linked to a squad
+    account. Any other private message gets a button that opens the site."""
     if not BOT_TOKEN or not hmac.compare_digest(
         request.headers.get("x-telegram-bot-api-secret-token", ""), webhook_secret()
     ):
         raise HTTPException(403, "Not from Telegram")
     message = update.get("message") or {}
     chat = message.get("chat") or {}
-    if chat.get("type") == "private":
-        bot_api("sendMessage", {
-            "chat_id": chat["id"],
-            "text": "Kategna FC: this week's lineup, tactics and formations.",
-            "reply_markup": {"inline_keyboard": [[{"text": "Open Kategna", "web_app": {"url": SITE_URL}}]]},
-        })
+    sender = (message.get("from") or {}).get("id")
+    command = command_of(message.get("text") or "")
+    try:
+        if command == "available":
+            with db() as conn:
+                linked = sender is not None and conn.execute(
+                    "SELECT 1 FROM users WHERE telegram_id = ?", (sender,)).fetchone()
+            if linked:
+                reply(message, availability_text())
+            else:
+                reply(message, "Only the squad can ask. Open Kategna from this bot and sign in once to link your Telegram.")
+        elif chat.get("type") == "private":
+            bot_api("sendMessage", {
+                "chat_id": chat["id"],
+                "text": "Kategna FC: this week's lineup, tactics and formations.\n\n/available: who's in for the next game",
+                "reply_markup": {"inline_keyboard": [[{"text": "Open Kategna", "web_app": {"url": SITE_URL}}]]},
+            })
+    except Exception as e:  # a failed reply mustn't make Telegram resend the update over and over
+        print(f"telegram reply failed: {e!r}", flush=True)
     return {"ok": True}
 
 

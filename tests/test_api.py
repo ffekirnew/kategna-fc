@@ -140,6 +140,44 @@ def test_webhook_needs_telegrams_secret(client, monkeypatch):
     assert client.post("/api/telegram/webhook", json={}).status_code == 403
 
 
+def test_bot_answers_available_in_a_group(client, monkeypatch):
+    from kategna import server
+
+    monkeypatch.setattr(server, "BOT_TOKEN", "123:test-token")
+    monkeypatch.setattr(server, "club_today", lambda: "2026-12-03")
+    sent = []
+    monkeypatch.setattr(server, "bot_api", lambda method, payload: sent.append(payload))
+    headers = {"x-telegram-bot-api-secret-token": server.webhook_secret()}
+    coach = setup_coach(client)
+    ids = [client.post("/api/users", json={"name": n, "username": u, "pin": "345678"}).json()["id"]
+           for n, u in [("Abel Hubena", "abel_h"), ("Abel Tesfaye", "abel_t"), ("Segni Habulu", "segni_h")]]
+    formation = client.get("/api/formations").json()[0]
+    lineup = lambda availability: {"formation_id": formation["id"], "starters": [None] * 6, "availability": availability}
+    assert client.post("/api/lineups", json={"name": "2026-11-26", "data": lineup({})}).status_code == 201
+    assert client.post("/api/lineups", json={"name": "2026-12-03", "data": lineup(
+        {str(coach["id"]): "in", str(ids[0]): "out", str(ids[1]): "maybe"})}).status_code == 201
+    with server.db() as conn:
+        conn.execute("UPDATE users SET telegram_id = 777 WHERE id = ?", (coach["id"],))
+
+    def say(text, sender=777):
+        sent.clear()
+        update = {"message": {"message_id": 5, "text": text, "from": {"id": sender},
+                              "chat": {"id": -100, "type": "supergroup"}}}
+        assert client.post("/api/telegram/webhook", json=update, headers=headers).status_code == 200
+        return list(sent)
+
+    [msg] = say("/available@KategnaBot")
+    assert msg["chat_id"] == -100 and msg["reply_parameters"]["message_id"] == 5
+    assert "Thu 3 Dec" in msg["text"]
+    assert "✅ In (1): Coach" in msg["text"]
+    assert "🤔 Maybe (1): Abel T." in msg["text"] and "❌ Out (1): Abel H." in msg["text"]
+    assert "⏳ Not set (1): Segni" in msg["text"]
+    # strangers get no squad news, and ordinary group chat is ignored
+    [msg] = say("/available", sender=999)
+    assert "Only the squad" in msg["text"]
+    assert say("who's available?") == []
+
+
 def test_starter_tactics_are_added_once(client):
     setup_coach(client)
     names = sorted(t["name"] for t in client.get("/api/tactics").json())
