@@ -169,9 +169,9 @@ def test_bot_answers_available_in_a_group(client, monkeypatch):
     [msg] = say("/available@KategnaBot")
     assert msg["chat_id"] == -100 and msg["reply_parameters"]["message_id"] == 5
     assert "Thu 3 Dec" in msg["text"]
-    assert "✅ In (1): Coach" in msg["text"]
-    assert "🤔 Maybe (1): Abel T." in msg["text"] and "❌ Out (1): Abel H." in msg["text"]
-    assert "⏳ Not set (1): Segni" in msg["text"]
+    assert "✅ In (1): @kategna_coach" in msg["text"]
+    assert "🤔 Maybe (1): @abel_t" in msg["text"] and "❌ Out (1): @abel_h" in msg["text"]
+    assert "⏳ Not set (1): @segni_h" in msg["text"]
     # strangers get no squad news, and ordinary group chat is ignored
     [msg] = say("/available", sender=999)
     assert "Only the squad" in msg["text"]

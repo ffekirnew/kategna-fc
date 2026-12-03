@@ -883,19 +883,23 @@ def short_names(users: list[sqlite3.Row]) -> dict[int, str]:
 
 
 def availability_text() -> str:
-    """Who's in, maybe, out or hasn't said for the next game with a lineup, as Telegram HTML."""
+    """Who's in, maybe, out or hasn't said for the next game with a lineup, as Telegram HTML,
+    naming each player by their Telegram @username."""
     with db() as conn:
         game = conn.execute(
             "SELECT name, data FROM docs WHERE kind = 'lineup' AND name >= ? ORDER BY name LIMIT 1", (club_today(),)
         ).fetchone()
-        users = conn.execute("SELECT id, name FROM users ORDER BY name COLLATE NOCASE").fetchall()
+        users = conn.execute("SELECT id, name, username FROM users ORDER BY name COLLATE NOCASE").fetchall()
     if not game:
         return "No upcoming game has a lineup yet."
     said = json.loads(game["data"]).get("availability", {})
-    names = short_names(users)
+    # @username, which Telegram shows as a mention; the first name for anyone without one
+    names = {u["id"]: f"@{u['username']}" if u["username"] else n for u, n in zip(users, short_names(users).values())}
     groups = {"in": [], "maybe": [], "out": [], None: []}
     for u in users:
         groups[said.get(str(u["id"]))].append(html.escape(names[u["id"]]))
+    for group in groups.values():
+        group.sort(key=lambda n: n.lstrip("@").lower())
     day = datetime.strptime(game["name"], "%Y-%m-%d")
     lines = [f"<b>Availability · {day:%a} {day.day} {day:%b}</b>"]
     for key, label in (("in", "✅ In"), ("maybe", "🤔 Maybe"), ("out", "❌ Out"), (None, "⏳ Not set")):
