@@ -512,3 +512,43 @@ def test_coach_save_keeps_what_players_said_from_telegram(client, monkeypatch):
     assert r.status_code == 200
     assert r.json()["data"]["availability"] == {str(a): "in", str(b): "out"}
     assert "availability_base" not in r.json()["data"]
+
+
+def test_players_set_their_own_availability_on_the_site(client, monkeypatch):
+    from kategna import server
+
+    monkeypatch.setattr(server, "club_today", lambda: "2026-12-03")
+    coach = setup_coach(client)
+    client.post("/api/users", json={"name": "Segni Habulu", "username": "SegniH", "pin": "345678"})
+    formation = client.get("/api/formations").json()[0]
+    lineup = lambda: {"formation_id": formation["id"], "starters": [None] * 6, "availability": {str(coach["id"]): "in"}}
+    past = client.post("/api/lineups", json={"name": "2026-11-26", "data": lineup()}).json()
+    game = client.post("/api/lineups", json={"name": "2026-12-03", "data": lineup()}).json()
+    client.post("/api/logout")
+    me = client.post("/api/login", json={"username": "SegniH", "pin": "345678"}).json()
+
+    r = client.put(f"/api/lineups/{game['id']}/availability", json={"status": "maybe"})
+    assert r.status_code == 200
+    assert r.json()["data"]["availability"] == {str(coach["id"]): "in", str(me["id"]): "maybe"}
+    # cleared back to not asked
+    r = client.put(f"/api/lineups/{game['id']}/availability", json={"status": None})
+    assert r.json()["data"]["availability"] == {str(coach["id"]): "in"}
+    # only for games still to come, only real lineups, and still no editing the rest
+    assert client.put(f"/api/lineups/{past['id']}/availability", json={"status": "in"}).status_code == 403
+    assert client.put("/api/lineups/9999/availability", json={"status": "in"}).status_code == 404
+    assert client.put(f"/api/lineups/{game['id']}/availability", json={"status": "yes"}).status_code == 422
+    assert client.put(f"/api/lineups/{game['id']}", json={"name": "2026-12-03", "data": lineup()}).status_code == 403
+    client.post("/api/logout")
+    assert client.put(f"/api/lineups/{game['id']}/availability", json={"status": "in"}).status_code == 401
+
+
+def test_club_today_is_londons_date(monkeypatch):
+    from kategna import server
+
+    class Late(server.datetime):  # 23:30 UTC on 2 Dec is still 2 Dec in London (GMT)
+        @classmethod
+        def now(cls, tz=None):
+            return server.datetime(2026, 12, 2, 23, 30, tzinfo=server.UTC).astimezone(tz)
+
+    monkeypatch.setattr(server, "datetime", Late)
+    assert server.club_today() == "2026-12-02"

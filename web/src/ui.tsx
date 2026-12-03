@@ -1,5 +1,9 @@
 import { ChevronLeft } from "lucide-react";
-import { ButtonHTMLAttributes, ReactNode, useEffect, useState } from "react";
+import { ButtonHTMLAttributes, ReactNode, createContext, useEffect, useState } from "react";
+import type { User } from "./api";
+
+// The signed-in user, for the few places deep in a page that need to know who's looking.
+export const MeContext = createContext<User | null>(null);
 
 // A delete button that asks for a second tap instead of using the browser's confirm().
 export function ConfirmButton({ label, confirm, onConfirm, ...rest }: {

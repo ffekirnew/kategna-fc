@@ -21,6 +21,7 @@ from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
@@ -709,6 +710,24 @@ def update_doc(kind: Kind, doc_id: int, body: DocIn, user: Coach):
         return doc_dict(conn.execute("SELECT * FROM docs WHERE id = ?", (doc_id,)).fetchone())
 
 
+class MyAvailability(BaseModel):
+    # None clears it back to not asked
+    status: Literal["in", "maybe", "out"] | None
+
+
+@app.put("/api/lineups/{doc_id}/availability")
+def set_my_availability(doc_id: int, body: MyAvailability, user: User):
+    """Anyone, players included, can say whether they can play a game that's still to come."""
+    with db() as conn:
+        game = conn.execute("SELECT name FROM docs WHERE id = ? AND kind = 'lineup'", (doc_id,)).fetchone()
+        if not game:
+            raise HTTPException(404, "No such lineup")
+        if game["name"] < club_today():
+            raise HTTPException(403, "That game has been played")
+        write_availability(conn, doc_id, user["id"], body.status)
+        return doc_dict(conn.execute("SELECT * FROM docs WHERE id = ?", (doc_id,)).fetchone())
+
+
 @app.delete("/api/{kind}s/{doc_id}", status_code=204)
 def delete_doc(kind: Kind, doc_id: int, _: Coach):
     with db() as conn:
@@ -892,8 +911,8 @@ def command_of(text: str) -> str | None:
 
 
 def club_today() -> str:
-    # The club plays in Addis Ababa (UTC+3, no daylight saving), so "today" is its date there.
-    return (datetime.now(UTC) + timedelta(hours=3)).date().isoformat()
+    # The club plays in London, so "today" is the date there (GMT or BST).
+    return datetime.now(ZoneInfo("Europe/London")).date().isoformat()
 
 
 def short_names(users: list[sqlite3.Row]) -> dict[int, str]:
@@ -936,6 +955,19 @@ def availability_text() -> str:
 MARKS = {"in": "✅", "maybe": "🤔", "out": "❌"}
 
 
+def write_availability(conn: sqlite3.Connection, doc_id: int, user_id: int, status: str | None) -> dict:
+    """Set (or with None, clear) one player's availability on a lineup and return the lineup's
+    availability. One statement, so answers arriving at once, or a coach's save, can't undo it:
+    json_patch drops a key given null."""
+    conn.execute(
+        "UPDATE docs SET data = json_set(data, '$.availability', json(json_patch("
+        "  coalesce(json_extract(data, '$.availability'), '{}'), json_object(?, ?)))),"
+        " updated_at = ?, updated_by = ? WHERE id = ?",
+        (str(user_id), status, now(), user_id, doc_id),
+    )
+    return json.loads(conn.execute("SELECT data FROM docs WHERE id = ?", (doc_id,)).fetchone()["data"])["availability"]
+
+
 def set_availability(user: sqlite3.Row, status: str) -> str:
     """Set a player's own availability for the next game with a lineup, and say so."""
     with db() as conn:
@@ -944,14 +976,7 @@ def set_availability(user: sqlite3.Row, status: str) -> str:
         ).fetchone()
         if not game:
             return "No upcoming game has a lineup yet. A coach needs to add one first."
-        # one statement, so two players answering at once can't undo each other
-        conn.execute(
-            "UPDATE docs SET data = json_set(data, '$.availability', json(json_patch("
-            "  coalesce(json_extract(data, '$.availability'), '{}'), json_object(?, ?)))),"
-            " updated_at = ?, updated_by = ? WHERE id = ?",
-            (str(user["id"]), status, now(), user["id"], game["id"]),
-        )
-        said = json.loads(conn.execute("SELECT data FROM docs WHERE id = ?", (game["id"],)).fetchone()["data"])["availability"]
+        said = write_availability(conn, game["id"], user["id"], status)
         squad = [str(r["id"]) for r in conn.execute("SELECT id FROM users")]
     counts = {k: sum(said.get(i) == k for i in squad) for k in MARKS}
     unset = sum(i not in said for i in squad)

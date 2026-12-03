@@ -159,6 +159,9 @@ export const api = {
   create: <T>(kind: Kind, name: string, data: T) => request<Doc<T>>("POST", `/${kind}s`, { name, data }),
   update: <T>(kind: Kind, id: number, name: string, data: T) => request<Doc<T>>("PUT", `/${kind}s/${id}`, { name, data }),
   remove: (kind: Kind, id: number) => request<void>("DELETE", `/${kind}s/${id}`),
+  // your own availability for a game still to come (null: not said); players can do this too
+  setMyAvailability: (lineupId: number, status: "in" | "maybe" | "out" | null) =>
+    request<Doc<LineupData>>("PUT", `/lineups/${lineupId}/availability`, { status }),
 };
 
 const pad = (n: number) => String(n).padStart(2, "0");

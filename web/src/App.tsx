@@ -4,6 +4,7 @@ import { ApiError, Formation, LeagueInfo, Lineup, Resource, Tactic, User, api, s
 import { Formations } from "./Formations";
 import { Login } from "./Login";
 import { Home } from "./Home";
+import { MeContext } from "./ui";
 import { Matchday, Season } from "./Season";
 import { PinSheet } from "./PinSheet";
 import { Resources } from "./Resources";
@@ -118,6 +119,7 @@ function Club({ me, onMe, onLogout }: { me: User; onMe: (u: User) => void; onLog
         </div>
       </header>
 
+      <MeContext.Provider value={me}>
       <main key={view} className={view === "home" ? "full" : ""}>
         {!loaded ? null : view === "home" ? (
           <Home
@@ -148,6 +150,7 @@ function Club({ me, onMe, onLogout }: { me: User; onMe: (u: User) => void; onLog
           <Squad users={users} lineups={lineups} me={me} onChanged={load} onError={onError} />
         )}
       </main>
+      </MeContext.Provider>
 
       <nav className="tabbar" aria-label="Views">
         {VIEWS.filter((v) => v.main).map((v) => (

@@ -1,10 +1,10 @@
 import { ArrowDown, ArrowUp, CalendarPlus, Check, ChevronRight, HelpCircle, Plus, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import {
   Formation, LeagueInfo, Lineup, LineupData, Position, Tactic, User, api, longDate, nextThursday, positionShort, callName, kitName,
 } from "./api";
 import { Pitch } from "./Pitch";
-import { ConfirmButton, Empty, PageHead } from "./ui";
+import { ConfirmButton, Empty, MeContext, PageHead } from "./ui";
 
 type Availability = "in" | "maybe" | "out";
 const AVAILABILITY: { id: Availability; label: string; icon: typeof Check }[] = [
@@ -26,6 +26,8 @@ function slotPosition(label: string): Position {
 }
 
 const UK_TIME = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
+// today in London as YYYY-MM-DD: players can say if they can play from then on, as the server allows
+const londonToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London" }).format(new Date());
 
 // The planner for one game: availability, lineup, tactics and notes. The Season page opens it
 // for games still to come.
@@ -51,6 +53,18 @@ export function Game({ lineup, formations, tactics, users, league, isCoach, onOp
   const byId = (id: number | null) => users.find((u) => u.id === id);
   const avail = (u: User): Availability | undefined => data.availability[String(u.id)];
   const change = (next: LineupData) => { setData(next); setDirty(true); };
+  const me = useContext(MeContext);
+  const played = lineup.name < londonToday();
+  // a player sets their own availability, saved straight away; the coach's are saved with Save
+  const [savingMine, setSavingMine] = useState(false);
+  const setMine = (a: Availability) => {
+    if (!me || savingMine) return;
+    setSavingMine(true);
+    api.setMyAvailability(lineup.id, avail(me) === a ? null : a)
+      .then((saved) => { setData((d) => ({ ...d, availability: saved.data.availability })); onChanged(); })
+      .catch(onError)
+      .finally(() => setSavingMine(false));
+  };
 
   // The league fixture on this date, if there is one.
   const team = league?.data?.team;
@@ -136,14 +150,14 @@ export function Game({ lineup, formations, tactics, users, league, isCoach, onOp
           {[...users].sort((x, y) => AVAIL_ORDER(avail(x)) - AVAIL_ORDER(avail(y)) || x.name.localeCompare(y.name)).map((u) => (
             <li key={u.id} className={`avail-row ${avail(u) ? `is-${avail(u)}` : ""}`}>
               <span className="avail-who">
-                <strong>{u.name}</strong>
+                <strong>{u.name}{!isCoach && u.id === me?.id ? " (you)" : ""}</strong>
                 <span className="muted">{u.primary_position ? positionShort(u.primary_position) : ""}{u.secondary_position ? ` / ${positionShort(u.secondary_position)}` : ""}</span>
               </span>
-              {isCoach ? (
-                <span className="avail-toggle" role="radiogroup" aria-label={`Is ${u.name} available?`}>
+              {isCoach || (u.id === me?.id && !played) ? (
+                <span className="avail-toggle" role="radiogroup" aria-label={isCoach ? `Is ${u.name} available?` : "Can you play?"}>
                   {AVAILABILITY.map((a) => (
                     <button key={a.id} role="radio" aria-checked={avail(u) === a.id} className={`t-${a.id} ${avail(u) === a.id ? "on" : ""}`}
-                      onClick={() => setAvailability(u, a.id)} title={a.label}>
+                      onClick={() => (isCoach ? setAvailability(u, a.id) : setMine(a.id))} disabled={!isCoach && savingMine} title={a.label}>
                       <a.icon size={15} strokeWidth={2.6} /><span>{a.label}</span>
                     </button>
                   ))}
