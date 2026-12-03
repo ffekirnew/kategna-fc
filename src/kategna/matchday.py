@@ -83,7 +83,7 @@ def per_game_rank(table: list[dict], team: str, key: str, best_high: bool) -> tu
 
 
 def form_line(form: list[str]) -> str:
-    icons = {"W": "🟢", "D": "⚪", "L": "🔴"}
+    icons = {"W": "🟩", "D": "⬜", "L": "🟥"}
     return " ".join(icons[r] for r in form[-5:]) or "no games yet"
 
 
@@ -100,20 +100,20 @@ def summary(data: dict, now: datetime, availability: dict | None, scorers: list[
     table = {r["team"]: r for r in data["table"]}
     me, op = table.get(us), table.get(them)
     lines = [
-        f"⚽ <b>Next match · {kickoff:%a} {kickoff.day} {kickoff:%b}, {kickoff:%H:%M}</b>",
+        f"🏟️ <b>Next match · {kickoff:%a} {kickoff.day} {kickoff:%b}, {kickoff:%H:%M}</b>",
         f"<b>{escape(game['home'])}</b> v <b>{escape(game['away'])}</b> · Euston",
         "",
     ]
 
     # the squad
     if availability is None:
-        lines.append("👥 No lineup for this game yet, so nobody's said if they can play.")
+        lines.append("📋 No lineup for this game yet, so nobody's said if they can play.")
     else:
         a = availability
-        lines.append(f"👥 <b>Squad:</b> {a['in']} in · {a['maybe']} maybe · {a['out']} out · {len(a['not_set'])} not set")
+        lines.append(f"📋 <b>Squad:</b> {a['in']} in · {a['maybe']} maybe · {a['out']} out · {len(a['not_set'])} not set")
         if a["in"] < SIDE:
             short = SIDE - a["in"]
-            lines.append(f"⚠️ We need {short} more to make {SIDE}" + (f" ({a['maybe']} maybe)" if a["maybe"] else "") + ".")
+            lines.append(f"🚨 We need {short} more to make {SIDE}" + (f" ({a['maybe']} maybe)" if a["maybe"] else "") + ".")
         if a["not_set"]:
             lines.append("Still to answer: " + ", ".join(escape(n) for n in a["not_set"]))
     lines.append("")
@@ -123,7 +123,7 @@ def summary(data: dict, now: datetime, availability: dict | None, scorers: list[
         def standing(name: str, r: dict) -> str:
             gd = f"{r['goal_difference']:+d}".replace("-", "−")
             return f"{escape(name)}: {ordinal(r['position'])}, {r['points']} pts from {r['played']} (GD {gd})"
-        lines.append("📊 <b>Table</b>")
+        lines.append("🏆 <b>Table</b>")
         lines.append(standing("Us", me))
         lines.append(standing(them, op))
         gap = op["points"] - me["points"]
@@ -136,7 +136,7 @@ def summary(data: dict, now: datetime, availability: dict | None, scorers: list[
         lines.append("")
 
     our_form, their_form = results_of(data, us), results_of(data, them)
-    lines.append("📈 <b>Form</b> (last 5, oldest first)")
+    lines.append("🔥 <b>Form</b> (last 5, oldest first)")
     for label, form in (("Us", our_form), (escape(them), their_form)):
         s = streak(form)
         lines.append(f"{label}: {form_line(form)}" + (f" · {s}" if s else ""))
@@ -167,7 +167,7 @@ def summary(data: dict, now: datetime, availability: dict | None, scorers: list[
                 return f"down to {ordinal(pos)}"
             return f"stay {ordinal(pos)}"
         win, draw, lose = (position_after(data["table"], us, them, *score) for score in ((1, 0), (0, 0), (0, 1)))
-        lines.append("🎯 <b>What's at stake</b>")
+        lines.append("⚖️ <b>What's at stake</b>")
         lines.append(f"Win: {move(win)} · Draw: {move(draw)} · Lose: {move(lose)}")
         if gap > 0 and gap <= 3:
             lines.append("A win " + ("takes us level with them on points." if gap == 3 else "takes us above them."))
@@ -179,5 +179,5 @@ def summary(data: dict, now: datetime, availability: dict | None, scorers: list[
 
     if scorers:
         lines.append("")
-        lines.append("🥅 <b>Our top scorers:</b> " + ", ".join(f"{escape(n)} {g}" for n, g in scorers[:3]))
+        lines.append("👟 <b>Our top scorers:</b> " + ", ".join(f"{escape(n)} {g}" for n, g in scorers[:3]))
     return "\n".join(lines).rstrip()

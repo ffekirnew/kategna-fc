@@ -74,7 +74,7 @@ def test_summary():
     assert "Still to answer: @SegniH" in text
     assert "Us: 3rd, 4 pts from 3 (GD +0)" in text
     assert "They're 2 points ahead of us." in text
-    assert "Us: 🔴 ⚪ 🟢" in text
+    assert "Us: 🟥 ⬜ 🟩" in text
     assert "Last time: United" not in text and "First meeting this season." in text
     assert "Win: up to 2nd · Draw: stay 3rd · Lose: stay 3rd" in text
     assert "A win takes us above them." in text
@@ -91,3 +91,16 @@ def test_names_from_the_league_page_are_escaped():
     league = {**LEAGUE, "fixtures": [match("12-03", "<b>Bad</b> & Co", "Kategna")], "table": LEAGUE["table"]}
     text = matchday.summary(league, BEFORE, None, [])
     assert "&lt;b&gt;Bad&lt;/b&gt; &amp; Co" in text and "<b>Bad</b>" not in text
+
+
+def test_card_draws_a_png():
+    from io import BytesIO
+    from PIL import Image
+    from kategna import card
+
+    png = card.render(LEAGUE, BEFORE, {"in": 4, "maybe": 1, "out": 2, "not_set": ["@SegniH"]})
+    im = Image.open(BytesIO(png))
+    assert im.format == "PNG" and im.size == (card.W, card.H)
+    assert card.render(LEAGUE, BEFORE, None) is not None
+    assert card.render(LEAGUE, datetime(2027, 1, 1, tzinfo=UTC), None) is None
+    assert card.monogram("GLOBAL RUN FC", 100).size == (100, 100)

@@ -11,6 +11,7 @@ import hmac
 import html
 import json
 import os
+import re
 import secrets
 import sqlite3
 import time
@@ -27,7 +28,7 @@ from fastapi import Cookie, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, BeforeValidator, Field, ValidationError, field_validator, model_validator
 
-from kategna import league, matchday, starters
+from kategna import card, league, matchday, starters
 
 DB_PATH = os.environ.get("KATEGNA_DB", "kategna.db")
 WEB_DIR = os.environ.get("KATEGNA_WEB_DIR", str(Path(__file__).resolve().parents[2] / "web" / "dist"))
@@ -897,6 +898,24 @@ def bot_api(method: str, payload: dict) -> None:
     urllib.request.urlopen(req, timeout=10).read()
 
 
+def bot_upload(method: str, fields: dict, filename: str, content: bytes, field: str = "photo") -> None:
+    """A Bot API call with a file, as multipart/form-data. Values that aren't strings go as JSON."""
+    boundary = secrets.token_hex(16)
+    parts = []
+    for name, value in fields.items():
+        value = value if isinstance(value, str) else json.dumps(value)
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{field}"; filename="{filename}"\r\n'
+                 f"Content-Type: image/png\r\n\r\n".encode() + content + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode())
+    req = urllib.request.Request(
+        f"https://api.telegram.org/bot{BOT_TOKEN}/{method}",
+        data=b"".join(parts),
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+    )
+    urllib.request.urlopen(req, timeout=30).read()
+
+
 def webhook_secret() -> str:
     # derived from the token, so there's no second secret to keep
     return hashlib.sha256(f"webhook:{BOT_TOKEN}".encode()).hexdigest()[:48]
@@ -955,12 +974,18 @@ def availability_text() -> str:
 
 
 def next_match_text() -> str:
-    """The /next_match summary: see matchday.py. The league data, plus the game's lineup (if a
-    coach has made one) for availability and every lineup's goals for our top scorers."""
+    return next_match()[0]
+
+
+def next_match() -> tuple[str, bytes | None]:
+    """The /next_match summary (see matchday.py) and its picture (card.py), from the league data
+    plus the game's lineup (if a coach has made one) for availability and every lineup's goals
+    for our top scorers. No picture when there's no game to show."""
     data = league_dict()["data"]
     if not data:
-        return "No league data yet, so I don't know the next match."
-    game = matchday.next_fixture(data, datetime.now(UTC))
+        return "No league data yet, so I don't know the next match.", None
+    when = datetime.now(UTC)
+    game = matchday.next_fixture(data, when)
     with db() as conn:
         users = conn.execute("SELECT id, name, username FROM users ORDER BY name COLLATE NOCASE").fetchall()
         lineups = [json.loads(r["data"]) | {"date": r["name"]} for r in conn.execute("SELECT name, data FROM docs WHERE kind = 'lineup'")]
@@ -980,7 +1005,34 @@ def next_match_text() -> str:
         for uid, n in (l.get("goals") or {}).items():
             goals[int(uid)] += n
     scorers = sorted(((first[uid], n) for uid, n in goals.items() if uid in first), key=lambda x: -x[1])
-    return matchday.summary(data, datetime.now(UTC), availability, scorers)
+    text = matchday.summary(data, when, availability, scorers)
+    try:
+        picture = card.render(data, when, availability)
+    except Exception as e:  # the words are what matter; a drawing bug mustn't stop them
+        print(f"match card failed: {e!r}", flush=True)
+        picture = None
+    return text, picture
+
+
+CAPTION_LIMIT = 1024  # Telegram's, counted on the text without its HTML tags
+
+
+def send_next_match(message: dict) -> None:
+    """The card with the summary as its caption; if the summary is too long for a caption, the
+    card with its first line, then the summary as a message."""
+    text, picture = next_match()
+    if picture is None:
+        return reply(message, text)
+    visible = html.unescape(re.sub(r"<[^>]+>", "", text))
+    caption = text if len(visible) <= CAPTION_LIMIT else text.split("\n", 1)[0]
+    bot_upload("sendPhoto", {
+        "chat_id": str(message["chat"]["id"]),
+        "caption": caption,
+        "parse_mode": "HTML",
+        "reply_parameters": {"message_id": message["message_id"], "allow_sending_without_reply": True},
+    }, "next-match.png", picture)
+    if caption != text:
+        bot_api("sendMessage", {"chat_id": message["chat"]["id"], "text": text, "parse_mode": "HTML"})
 
 
 MARKS = {"in": "✅", "maybe": "🤔", "out": "❌"}
@@ -1054,7 +1106,7 @@ def telegram_webhook(update: dict, request: Request):
             elif command == LIST:
                 reply(message, availability_text())
             elif command == NEXT:
-                reply(message, next_match_text())
+                send_next_match(message)
             else:
                 reply(message, set_availability(player, ANSWERS[command]))
         elif chat.get("type") == "private":

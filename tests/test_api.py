@@ -562,8 +562,9 @@ def test_bot_next_match(client, monkeypatch):
     from tests.test_matchday import LEAGUE
 
     monkeypatch.setattr(server, "BOT_TOKEN", "123:test-token")
-    sent = []
+    sent, photos = [], []
     monkeypatch.setattr(server, "bot_api", lambda method, payload: sent.append(payload))
+    monkeypatch.setattr(server, "bot_upload", lambda method, fields, name, content: photos.append((fields, content)))
     coach = setup_coach(client)
     with server.db() as conn:
         conn.execute("UPDATE users SET telegram_id = 777 WHERE id = ?", (coach["id"],))
@@ -581,8 +582,20 @@ def test_bot_next_match(client, monkeypatch):
         "formation_id": formation["id"], "starters": [None] * 6, "availability": {str(coach["id"]): "in"}}})
     client.post("/api/lineups", json={"name": "2026-11-26", "data": {
         "formation_id": formation["id"], "starters": [None] * 6, "goals": {str(coach["id"]): 2}}})
+    sent.clear()
     client.post("/api/telegram/webhook", json=update, headers=headers)
-    text = sent[-1]["text"]
+    # one photo, a PNG, with the whole summary as its caption
+    assert sent == [] and len(photos) == 1
+    fields, png = photos[0]
+    assert png.startswith(b"\x89PNG") and fields["chat_id"] == "-100" and fields["parse_mode"] == "HTML"
+    text = fields["caption"]
     assert "<b>United</b> v <b>Kategna</b>" in text
     assert "1 in · 0 maybe · 0 out · 0 not set" in text
     assert "Our top scorers:</b> Coach 2" in text
+
+    # too long for a caption: the card with the first line, then the summary as a message
+    monkeypatch.setattr(server, "CAPTION_LIMIT", 100)
+    photos.clear()
+    client.post("/api/telegram/webhook", json=update, headers=headers)
+    assert photos[0][0]["caption"].startswith("🏟️ <b>Next match") and "\n" not in photos[0][0]["caption"]
+    assert sent[-1]["text"] == text
