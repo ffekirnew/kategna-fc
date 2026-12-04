@@ -53,7 +53,7 @@ LEAGUE_SYNC_HOURS = float(os.environ.get("KATEGNA_LEAGUE_SYNC_HOURS", "3"))
 SLOTS = 6  # a keeper and five outfield players
 
 Role = Literal["coach", "player"]
-Kind = Literal["formation", "tactic", "lineup", "resource"]
+Kind = Literal["formation", "tactic", "lineup", "resource", "team"]
 # Where a player plays; each account has a primary and, optionally, a secondary position.
 Position = Literal["keeper", "defender", "midfielder", "winger", "striker"]
 # What a linked video is about, for grouping the Resources page.
@@ -377,7 +377,26 @@ class ResourceData(BaseModel):
         return v
 
 
-DATA_MODELS = {"formation": FormationData, "tactic": TacticData, "lineup": LineupData, "resource": ResourceData}
+class TeamData(BaseModel):
+    """A coach's scouting profile of a league team. The doc's name is the team's name as the
+    league page writes it; its results come from the league data, not from here."""
+    # how they play: shape, pressing, who does what
+    style: str = Field("", max_length=4000)
+    # the formation they usually line up in, from ours, and anything it doesn't capture
+    formation_id: int | None = None
+    formation_note: str = Field("", max_length=300)
+    players: str = Field("", max_length=2000)
+    # tactic boards drawn of them, e.g. what they did against us
+    tactic_ids: list[int] = Field(default_factory=list, max_length=8)
+    notes: str = Field("", max_length=4000)
+
+    @model_validator(mode="after")
+    def no_tactic_twice(self):
+        self.tactic_ids = list(dict.fromkeys(self.tactic_ids))
+        return self
+
+
+DATA_MODELS = {"formation": FormationData, "tactic": TacticData, "lineup": LineupData, "resource": ResourceData, "team": TeamData}
 
 
 class DocIn(BaseModel):
@@ -670,6 +689,8 @@ def list_docs(kind: Kind, _: User):
 @app.post("/api/{kind}s", status_code=201)
 def create_doc(kind: Kind, body: DocIn, user: Coach):
     with db() as conn:
+        if kind == "team" and conn.execute("SELECT 1 FROM docs WHERE kind = 'team' AND name = ?", (body.name,)).fetchone():
+            raise HTTPException(409, f"{body.name} already has a profile")
         cur = conn.execute(
             "INSERT INTO docs (kind, name, data, updated_at, updated_by) VALUES (?, ?, ?, ?, ?)",
             (kind, body.name, validated(kind, body), now(), user["id"]),

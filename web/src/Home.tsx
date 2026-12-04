@@ -5,9 +5,9 @@ import { Pitch } from "./Pitch";
 import { InstallCard } from "./install";
 import { VENUE_MAP } from "./rules";
 
-const UK_DAY = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short" });
-const UK_TIME = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
-const ordinal = (n: number) => {
+export const UK_DAY = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "short", day: "numeric", month: "short" });
+export const UK_TIME = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" });
+export const ordinal = (n: number) => {
   const s = ["th", "st", "nd", "rd"], v = n % 100;
   return n + (s[(v - 20) % 10] || s[v] || s[0]);
 };
@@ -27,8 +27,8 @@ const ago = (iso: string) => {
   return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
 };
 
-type Outcome = "W" | "D" | "L";
-function outcome(m: LeagueMatch, team: string): { result: Outcome; us: number; them: number; opponent: string; home: boolean } {
+export type Outcome = "W" | "D" | "L";
+export function outcome(m: LeagueMatch, team: string): { result: Outcome; us: number; them: number; opponent: string; home: boolean } {
   const home = m.home === team;
   const us = (home ? m.home_goals : m.away_goals)!, them = (home ? m.away_goals : m.home_goals)!;
   return { result: us > them ? "W" : us < them ? "L" : "D", us, them, opponent: home ? m.away : m.home, home };
@@ -57,7 +57,7 @@ function Countdown({ to }: { to: string }) {
   );
 }
 
-function Form({ results, team }: { results: LeagueMatch[]; team: string }) {
+export function Form({ results, team }: { results: LeagueMatch[]; team: string }) {
   const last = results.filter((m) => m.home === team || m.away === team).slice(-5);
   return (
     <span className="form" aria-label="Last five results">
@@ -69,7 +69,7 @@ function Form({ results, team }: { results: LeagueMatch[]; team: string }) {
   );
 }
 
-export function Home({ nudge, league, lineups, formations, users, isCoach, onOpenLineup, onLeague, onError }: {
+export function Home({ nudge, league, lineups, formations, users, isCoach, onOpenLineup, onOpenTeam, onLeague, onError }: {
   // a prompt shown under the hero, e.g. to set a PIN
   nudge?: ReactNode;
   league: LeagueInfo | null;
@@ -78,6 +78,8 @@ export function Home({ nudge, league, lineups, formations, users, isCoach, onOpe
   users: User[];
   isCoach: boolean;
   onOpenLineup: (date: string | null) => void;
+  // a team's page on the League tab
+  onOpenTeam: (name: string) => void;
   onLeague: (l: LeagueInfo) => void;
   onError: (e: unknown) => void;
 }) {
@@ -194,7 +196,7 @@ export function Home({ nudge, league, lineups, formations, users, isCoach, onOpe
             <thead><tr><th>#</th><th className="t-team">Team</th><th>P</th><th className="wide">W</th><th className="wide">D</th><th className="wide">L</th><th>GD</th><th>Pts</th></tr></thead>
             <tbody>
               {data.table.map((r) => (
-                <tr key={r.team} className={r.team === team ? "us" : r.team === opponent ? "next" : ""}>
+                <tr key={r.team} className={`clickable ${r.team === team ? "us" : r.team === opponent ? "next" : ""}`} onClick={() => onOpenTeam(r.team)}>
                   <td>{r.position}</td><td className="t-team">{r.team}{r.team === opponent && <span className="next-tag">next</span>}</td>
                   <td>{r.played}</td><td className="wide">{r.won}</td><td className="wide">{r.drawn}</td><td className="wide">{r.lost}</td>
                   <td>{r.goal_difference > 0 ? `+${r.goal_difference}` : r.goal_difference}</td><td className="pts">{r.points}</td>

@@ -107,13 +107,24 @@ export const TOPICS: { id: Topic; label: string }[] = [
   { id: "other", label: "Other" },
 ];
 export interface ResourceData { url: string; topic: Topic; note: string }
+// A coach's scouting profile of a league team; the doc's name is the team's name in the table.
+export interface TeamData {
+  style: string;
+  formation_id: number | null;
+  formation_note: string;
+  players: string;
+  tactic_ids: number[];
+  notes: string;
+}
+export const EMPTY_TEAM: TeamData = { style: "", formation_id: null, formation_note: "", players: "", tactic_ids: [], notes: "" };
 
 export interface Doc<T> { id: number; name: string; data: T; updated_at: string }
 export type Formation = Doc<FormationData>;
 export type Tactic = Doc<TacticData>;
 export type Lineup = Doc<LineupData>;
 export type Resource = Doc<ResourceData>;
-export type Kind = "formation" | "tactic" | "lineup" | "resource";
+export type Team = Doc<TeamData>;
+export type Kind = "formation" | "tactic" | "lineup" | "resource" | "team";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }

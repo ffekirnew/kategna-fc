@@ -600,3 +600,25 @@ def test_bot_next_match(client, monkeypatch):
     client.post("/api/telegram/webhook", json=update, headers=headers)
     assert photos[0][0]["caption"].startswith("🏟️ <b>United v Kategna") and "\n" not in photos[0][0]["caption"]
     assert sent[-1]["text"] == text
+
+
+def test_team_profiles(client):
+    coach = setup_coach(client)
+    tactic = client.get("/api/tactics").json()[0]
+    profile = {"style": "Press high, long balls", "formation_id": client.get("/api/formations").json()[0]["id"],
+               "formation_note": "keeper sweeps", "players": "#9 is quick", "tactic_ids": [tactic["id"], tactic["id"]], "notes": ""}
+    r = client.post("/api/teams", json={"name": "Split the xG", "data": profile})
+    assert r.status_code == 201
+    team = r.json()
+    assert team["data"]["tactic_ids"] == [tactic["id"]]  # no tactic twice
+    # one profile per team
+    assert client.post("/api/teams", json={"name": "Split the xG", "data": {}}).status_code == 409
+    assert client.put(f"/api/teams/{team['id']}", json={"name": "Split the xG", "data": {**profile, "notes": "red kit"}}).json()["data"]["notes"] == "red kit"
+    assert client.post("/api/teams", json={"name": "IU FC", "data": {"style": "x" * 4001}}).status_code == 422
+    # players read profiles but can't write them
+    client.post("/api/users", json={"name": "Segni Habulu", "username": "SegniH", "pin": "345678"})
+    client.post("/api/logout")
+    client.post("/api/login", json={"username": "SegniH", "pin": "345678"})
+    assert [t["name"] for t in client.get("/api/teams").json()] == ["Split the xG"]
+    assert client.post("/api/teams", json={"name": "IU FC", "data": {}}).status_code == 403
+    assert client.put(f"/api/teams/{team['id']}", json={"name": "Split the xG", "data": {}}).status_code == 403

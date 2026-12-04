@@ -339,6 +339,32 @@ main.full { margin: 0 -16px; }
 .m-time { font-weight: 700; color: var(--text); width: 42px; }
 .badge-r { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; font-size: 11px; font-weight: 800; color: #fff; flex: none; }
 .r-W { background: #2f9e57; } .r-D { background: #8a8580; } .r-L { background: #c8372d; }
+/* League page and team pages */
+.md-table tr.clickable { cursor: pointer; }
+.md-table tr.clickable:hover td { background: var(--sunken); }
+.md-table tr.clickable.us:hover td { background: var(--accent-soft); }
+.link-row { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
+.link-row:hover { color: var(--accent); }
+.profiled { margin-left: 6px; color: var(--accent); vertical-align: -2px; }
+.md-table .chev { width: 1%; color: var(--muted); padding-left: 0; }
+.league-table .form i { width: 14px; font-size: 9px; line-height: 14px; }
+.league-hint { margin: 10px 2px 0; }
+.team-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.team-grid .profile { grid-column: 1 / -1; }
+.matches li.with-us { background: var(--accent-soft); margin: 0 -8px; padding-left: 8px; padding-right: 8px; border-radius: 8px; }
+.profile-list { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 10px 18px; }
+.profile-list dt { font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); padding-top: 2px; }
+.profile-list dd { margin: 0; }
+.profile-tactics { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.profile-tactics li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.profile-tactics .link-row { font-weight: 600; color: var(--accent); }
+.profile-form { display: flex; flex-direction: column; gap: 14px; }
+.profile-actions { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 760px) {
+  .team-grid { grid-template-columns: 1fr; }
+  .profile-list { grid-template-columns: 1fr; gap: 4px; }
+  .profile-list dd { margin-bottom: 10px; }
+}
 .sync-note { padding: 0 16px; margin: 0; font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sync-note a { color: inherit; }
 .sync-error { color: var(--danger); }
