@@ -998,6 +998,8 @@ def next_match() -> tuple[str, bytes | None]:
             said = lineup.get("availability") or {}
             availability = {k: sum(said.get(str(u["id"])) == k for u in users) for k in ("in", "maybe", "out")}
             # @username for those who haven't said, so Telegram pings them, as in /who_is_available
+            for k in ("maybe", "out"):
+                availability[f"{k}_names"] = sorted(first[u["id"]] for u in users if said.get(str(u["id"])) == k)
             availability["not_set"] = sorted((f"@{u['username']}" if u["username"] else first[u["id"]]
                                               for u in users if str(u["id"]) not in said), key=lambda n: n.lstrip("@").lower())
     goals: dict[int, int] = defaultdict(int)
@@ -1005,21 +1007,22 @@ def next_match() -> tuple[str, bytes | None]:
         for uid, n in (l.get("goals") or {}).items():
             goals[int(uid)] += n
     scorers = sorted(((first[uid], n) for uid, n in goals.items() if uid in first), key=lambda x: -x[1])
-    text = matchday.summary(data, when, availability, scorers)
     try:
         picture = card.render(data, when, availability)
     except Exception as e:  # the words are what matter; a drawing bug mustn't stop them
         print(f"match card failed: {e!r}", flush=True)
         picture = None
-    return text, picture
+    # with the card, words about what it doesn't show; without it, the full summary
+    write = matchday.caption if picture else matchday.summary
+    return write(data, when, availability, scorers), picture
 
 
 CAPTION_LIMIT = 1024  # Telegram's, counted on the text without its HTML tags
 
 
 def send_next_match(message: dict) -> None:
-    """The card with the summary as its caption; if the summary is too long for a caption, the
-    card with its first line, then the summary as a message."""
+    """The card with its caption; if that's too long for a caption, the card with the first line,
+    then the rest as a message."""
     text, picture = next_match()
     if picture is None:
         return reply(message, text)

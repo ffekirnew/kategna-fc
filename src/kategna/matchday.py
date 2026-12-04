@@ -181,3 +181,122 @@ def summary(data: dict, now: datetime, availability: dict | None, scorers: list[
         lines.append("")
         lines.append("👟 <b>Our top scorers:</b> " + ", ".join(f"{escape(n)} {g}" for n, g in scorers[:3]))
     return "\n".join(lines).rstrip()
+
+
+# --- the caption under the card -------------------------------------------------------
+# The card shows the numbers (place, points, form, goals per game, the squad bar, what each
+# result does), so the words tell the rest: who's still to answer, streaks, last results and
+# meetings, games in hand, the team above, anything a side leads or trails the league in.
+
+
+def run_sentence(form: list[str], we: bool) -> str | None:
+    """"We've lost our last 3.", "They haven't won in 5.", ... or nothing worth saying."""
+    if not form:
+        return None
+    who, have, our = ("We", "We've", "our") if we else ("They", "They've", "their")
+    last, n = form[-1], 0
+    while n < len(form) and form[-1 - n] == last:
+        n += 1
+    unbeaten = next((i for i, r in enumerate(reversed(form)) if r == "L"), len(form))
+    winless = next((i for i, r in enumerate(reversed(form)) if r == "W"), len(form))
+    if last == "W" and n >= 2:
+        return f"{have} won {our} last {n}."
+    if last == "L" and n >= 2:
+        return f"{have} lost {our} last {n}."
+    if unbeaten >= 3:
+        return f"{who}'{'re' if we else 're'} unbeaten in {unbeaten}."
+    if winless >= 3:
+        return f"{who} haven't won in {winless}."
+    return None
+
+
+def last_result(data: dict, team: str, we: bool) -> str | None:
+    """"Last time out we lost 4–9 to The Vic FC." from the team's side."""
+    m = next((m for m in reversed(data["results"]) if team in (m["home"], m["away"])), None)
+    if not m:
+        return None
+    home = m["home"] == team
+    mine, theirs = (m["home_goals"], m["away_goals"]) if home else (m["away_goals"], m["home_goals"])
+    other = escape(m["away"] if home else m["home"])
+    verb = "beat" if mine > theirs else "drew" if mine == theirs else "lost"
+    who = "we" if we else "they"
+    if verb == "beat":
+        return f"Last time out {who} beat {other} {mine}–{theirs}."
+    if verb == "drew":
+        return f"Last time out {who} drew {mine}–{theirs} with {other}."
+    return f"Last time out {who} lost {mine}–{theirs} to {other}."
+
+
+def extremes(table: list[dict], team: str, we: bool) -> list[str]:
+    """Where a side tops or props up the league for goals scored or conceded a game."""
+    out, n = [], len(table)
+    who = "We" if we else "They"
+    for key, best, worst in (("goals_for", "score the most", "score the fewest"),
+                             ("goals_against", "concede the fewest", "concede the most")):
+        rate, rank = per_game_rank(table, team, key, key == "goals_for")
+        if rank == 1:
+            out.append(f"{who} {best} in the league ({rate:.1f} a game).")
+        elif rank == n:
+            out.append(f"{who} {worst} in the league ({rate:.1f} a game).")
+    return out
+
+
+def caption(data: dict, now: datetime, availability: dict | None, scorers: list[tuple[str, int]]) -> str:
+    """The words under the /next_match card. `availability` as for summary(), plus "maybe_names"
+    and "out_names"."""
+    us = data["team"]
+    game = next_fixture(data, now)
+    if not game:
+        return "No upcoming league game in the fixtures."
+    them = game["away"] if game["home"] == us else game["home"]
+    kickoff = datetime.fromisoformat(game["kickoff"]).astimezone(UK)
+    table = {r["team"]: r for r in data["table"]}
+    me, op = table.get(us), table.get(them)
+    lines = [f"🏟️ <b>{escape(game['home'])} v {escape(game['away'])}</b> · {kickoff:%a} {kickoff.day} {kickoff:%b}, {kickoff:%H:%M}", ""]
+
+    # who: names the card can't fit
+    if availability is None:
+        lines.append("📋 No lineup yet, so nobody's said if they can play.")
+    else:
+        a = availability
+        if a["not_set"]:
+            lines.append("📋 <b>Still to answer:</b> " + ", ".join(escape(n) for n in a["not_set"]))
+        if a.get("maybe_names"):
+            lines.append("🤔 <b>Maybe:</b> " + ", ".join(escape(n) for n in a["maybe_names"]))
+        if a.get("out_names"):
+            lines.append("❌ <b>Out:</b> " + ", ".join(escape(n) for n in a["out_names"]))
+        if not (a["not_set"] or a.get("maybe_names") or a.get("out_names")):
+            lines.append("📋 Everyone has answered.")
+        if a["not_set"]:
+            lines.append("Reply /available, /maybe or /out.")
+    lines.append("")
+
+    # the story
+    story = []
+    for team, we in ((us, True), (them, False)):
+        bits = [b for b in (run_sentence(results_of(data, team), we), last_result(data, team, we)) if b]
+        if bits:
+            story.append(" ".join(bits))
+    met = [m for m in data["results"] if {m["home"], m["away"]} == {us, them}]
+    if met:
+        m = met[-1]
+        when = datetime.fromisoformat(m["kickoff"]).astimezone(UK)
+        story.append(f"We met in {when:%B}: {escape(m['home'])} {m['home_goals']}–{m['away_goals']} {escape(m['away'])}.")
+    else:
+        story.append("We haven't played them this season.")
+    if me and op:
+        story += extremes(data["table"], us, True) + extremes(data["table"], them, False)
+        extra = me["played"] - op["played"]
+        if extra:
+            story.append(f"{'They have' if extra > 0 else 'We have'} {abs(extra)} game{'s' * (abs(extra) != 1)} in hand on {'us' if extra > 0 else 'them'}.")
+        above = next((r for r in ranked(data["table"]) if r["position"] == me["position"] - 1), None)
+        if above and above["team"] != them:
+            need = above["points"] - me["points"]
+            story.append(f"{escape(above['team'])} are {ordinal(above['position'])}, {need} point{'s' * (need != 1)} above us.")
+    lines.append("📰 <b>The story</b>")
+    lines += [f"• {s}" for s in story]
+
+    if scorers:
+        lines.append("")
+        lines.append("👟 <b>Top scorers:</b> " + ", ".join(f"{escape(n)} {g}" for n, g in scorers[:3]))
+    return "\n".join(lines).rstrip()

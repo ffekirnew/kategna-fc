@@ -589,13 +589,15 @@ def test_bot_next_match(client, monkeypatch):
     fields, png = photos[0]
     assert png.startswith(b"\x89PNG") and fields["chat_id"] == "-100" and fields["parse_mode"] == "HTML"
     text = fields["caption"]
-    assert "<b>United</b> v <b>Kategna</b>" in text
-    assert "1 in · 0 maybe · 0 out · 0 not set" in text
-    assert "Our top scorers:</b> Coach 2" in text
+    assert text.startswith("🏟️ <b>United v Kategna</b>")
+    assert "Everyone has answered." in text
+    assert "Top scorers:</b> Coach 2" in text
+    # the numbers are on the card, not repeated in the words
+    assert "Table" not in text and "Win:" not in text
 
     # too long for a caption: the card with the first line, then the summary as a message
     monkeypatch.setattr(server, "CAPTION_LIMIT", 100)
     photos.clear()
     client.post("/api/telegram/webhook", json=update, headers=headers)
-    assert photos[0][0]["caption"].startswith("🏟️ <b>Next match") and "\n" not in photos[0][0]["caption"]
+    assert photos[0][0]["caption"].startswith("🏟️ <b>United v Kategna") and "\n" not in photos[0][0]["caption"]
     assert sent[-1]["text"] == text
