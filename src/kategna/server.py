@@ -1013,8 +1013,9 @@ def next_match() -> tuple[str, bytes | None]:
         print(f"match card failed: {e!r}", flush=True)
         picture = None
     # with the card, words about what it doesn't show; without it, the full summary
-    write = matchday.caption if picture else matchday.summary
-    return write(data, when, availability, scorers), picture
+    if picture:
+        return matchday.caption(data, when, availability), picture
+    return matchday.summary(data, when, availability, scorers), None
 
 
 CAPTION_LIMIT = 1024  # Telegram's, counted on the text without its HTML tags

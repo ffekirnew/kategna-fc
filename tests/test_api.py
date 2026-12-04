@@ -590,8 +590,7 @@ def test_bot_next_match(client, monkeypatch):
     assert png.startswith(b"\x89PNG") and fields["chat_id"] == "-100" and fields["parse_mode"] == "HTML"
     text = fields["caption"]
     assert text.startswith("🏟️ <b>United v Kategna</b>")
-    assert "Everyone has answered." in text
-    assert "Top scorers:</b> Coach 2" in text
+    assert "📰 <b>The story</b>" in text and "scorers" not in text
     # the numbers are on the card, not repeated in the words
     assert "Table" not in text and "Win:" not in text
 

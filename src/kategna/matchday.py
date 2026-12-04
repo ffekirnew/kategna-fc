@@ -185,7 +185,7 @@ def summary(data: dict, now: datetime, availability: dict | None, scorers: list[
 
 # --- the caption under the card -------------------------------------------------------
 # The card shows the numbers (place, points, form, goals per game, the squad bar, what each
-# result does), so the words tell the rest: who's still to answer, streaks, last results and
+# result does), so the words tell the rest: who's maybe or out, streaks, last results and
 # meetings, games in hand, the team above, anything a side leads or trails the league in.
 
 
@@ -241,7 +241,7 @@ def extremes(table: list[dict], team: str, we: bool) -> list[str]:
     return out
 
 
-def caption(data: dict, now: datetime, availability: dict | None, scorers: list[tuple[str, int]]) -> str:
+def caption(data: dict, now: datetime, availability: dict | None) -> str:
     """The words under the /next_match card. `availability` as for summary(), plus "maybe_names"
     and "out_names"."""
     us = data["team"]
@@ -254,22 +254,14 @@ def caption(data: dict, now: datetime, availability: dict | None, scorers: list[
     me, op = table.get(us), table.get(them)
     lines = [f"🏟️ <b>{escape(game['home'])} v {escape(game['away'])}</b> · {kickoff:%a} {kickoff.day} {kickoff:%b}, {kickoff:%H:%M}", ""]
 
-    # who: names the card can't fit
-    if availability is None:
-        lines.append("📋 No lineup yet, so nobody's said if they can play.")
-    else:
-        a = availability
-        if a["not_set"]:
-            lines.append("📋 <b>Still to answer:</b> " + ", ".join(escape(n) for n in a["not_set"]))
-        if a.get("maybe_names"):
-            lines.append("🤔 <b>Maybe:</b> " + ", ".join(escape(n) for n in a["maybe_names"]))
-        if a.get("out_names"):
-            lines.append("❌ <b>Out:</b> " + ", ".join(escape(n) for n in a["out_names"]))
-        if not (a["not_set"] or a.get("maybe_names") or a.get("out_names")):
-            lines.append("📋 Everyone has answered.")
-        if a["not_set"]:
-            lines.append("Reply /available, /maybe or /out.")
-    lines.append("")
+    # who's maybe or out, by name: the card only counts them
+    a = availability or {}
+    if a.get("maybe_names"):
+        lines.append("🤔 <b>Maybe:</b> " + ", ".join(escape(n) for n in a["maybe_names"]))
+    if a.get("out_names"):
+        lines.append("❌ <b>Out:</b> " + ", ".join(escape(n) for n in a["out_names"]))
+    if a.get("maybe_names") or a.get("out_names"):
+        lines.append("")
 
     # the story
     story = []
@@ -295,8 +287,4 @@ def caption(data: dict, now: datetime, availability: dict | None, scorers: list[
             story.append(f"{escape(above['team'])} are {ordinal(above['position'])}, {need} point{'s' * (need != 1)} above us.")
     lines.append("📰 <b>The story</b>")
     lines += [f"• {s}" for s in story]
-
-    if scorers:
-        lines.append("")
-        lines.append("👟 <b>Top scorers:</b> " + ", ".join(f"{escape(n)} {g}" for n, g in scorers[:3]))
     return "\n".join(lines).rstrip()

@@ -121,14 +121,15 @@ def test_story_sentences():
 
 def test_caption_tells_what_the_card_does_not():
     availability = {"in": 4, "maybe": 1, "out": 1, "not_set": ["@SegniH"], "maybe_names": ["Abel"], "out_names": ["Nazrawi"]}
-    text = matchday.caption(LEAGUE, BEFORE, availability, [("Feysel", 7)])
+    text = matchday.caption(LEAGUE, BEFORE, availability)
     assert text.startswith("🏟️ <b>United v Kategna</b> · Thu 3 Dec, 19:30")
-    assert "Still to answer:</b> @SegniH" in text and "Reply /available, /maybe or /out." in text
     assert "Maybe:</b> Abel" in text and "Out:</b> Nazrawi" in text
     assert "• Last time out we beat Athletic 5–2." in text
-    assert "• They've lost their last 1." not in text and "Last time out they lost 3–5 to Rovers." in text
+    assert "Last time out they lost 3–5 to Rovers." in text
     assert "We haven't played them this season." in text
-    assert "Top scorers:</b> Feysel 7" in text
-    for on_the_card in ("pts", "Win:", "🟩", "a game (", "in ·"):
-        assert on_the_card not in text.replace("(1.0 a game)", "")
-    assert "No lineup yet" in matchday.caption(LEAGUE, BEFORE, None, [])
+    # nobody is pinged, there are no top scorers, and the card's numbers aren't repeated
+    assert "@" not in text and "scorers" not in text
+    for on_the_card in ("pts", "Win:", "🟩", "in ·", "No lineup"):
+        assert on_the_card not in text
+    # no lineup, or nobody maybe or out: straight to the story
+    assert matchday.caption(LEAGUE, BEFORE, None).split("\n")[2] == "📰 <b>The story</b>"
